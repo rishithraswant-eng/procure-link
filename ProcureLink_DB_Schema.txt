@@ -1,0 +1,820 @@
+================================================================================
+  PROCURELINK — COMPLETE DATABASE SCHEMA v1.0
+  Platform: Supabase PostgreSQL + TimescaleDB Extension
+  Hackathon: CSI-VITC ORIGINS 2026 | Team Hello Kitty
+================================================================================
+
+CONVENTIONS
+  - All UUIDs generated via gen_random_uuid()
+  - All TIMESTAMPTZ defaults to NOW() in UTC
+  - JSONB columns validated at application layer via Pydantic v2
+  - Soft deletes: deleted_at TIMESTAMPTZ NULL (NULL = active)
+  - Row-Level Security (RLS) enabled on all tables via Supabase Auth
+  - Indexes named: idx_<table>_<column(s)>
+  - Foreign keys named: fk_<table>_<ref_table>
+
+================================================================================
+  SCHEMA 1: auth  (Supabase managed — reference only)
+================================================================================
+
+-- Supabase creates auth.users automatically.
+-- ProcureLink extends it via suppliers table linked on auth.users.id
+
+================================================================================
+  SCHEMA 2: public  (ProcureLink application tables)
+================================================================================
+
+--------------------------------------------------------------------------------
+TABLE: suppliers
+  Purpose : One row per registered MSME supplier. Linked 1:1 to auth.users.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.suppliers (
+  id                    UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  auth_user_id          UUID          UNIQUE NOT NULL,          -- FK → auth.users.id
+  gstin                 VARCHAR(15)   UNIQUE NOT NULL,
+  company_name          VARCHAR(255)  NOT NULL,
+  owner_name            VARCHAR(255),
+  state                 VARCHAR(50)   NOT NULL,
+  city                  VARCHAR(100),
+  language_preference   VARCHAR(20)   NOT NULL DEFAULT 'hi',    -- hi | ta | en
+  mobile                VARCHAR(15)   NOT NULL,
+  email                 VARCHAR(255)  NOT NULL,
+  whatsapp_number       VARCHAR(15),
+  gstin_verified        BOOLEAN       NOT NULL DEFAULT FALSE,
+  gstin_verified_at     TIMESTAMPTZ,
+  stitch_account_id     VARCHAR(255),
+  stitch_token_ref      VARCHAR(255),   -- pointer to encrypted vault, never raw token
+  onboarding_complete   BOOLEAN       NOT NULL DEFAULT FALSE,
+  created_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  deleted_at            TIMESTAMPTZ
+);
+
+CREATE INDEX idx_suppliers_gstin         ON public.suppliers(gstin);
+CREATE INDEX idx_suppliers_state         ON public.suppliers(state);
+CREATE INDEX idx_suppliers_auth_user_id  ON public.suppliers(auth_user_id);
+
+-- RLS: supplier can only see/update their own row
+ALTER TABLE public.suppliers ENABLE ROW LEVEL SECURITY;
+CREATE POLICY suppliers_self ON public.suppliers
+  USING (auth_user_id = auth.uid());
+
+
+--------------------------------------------------------------------------------
+TABLE: buyers
+  Purpose : Canonical buyer record keyed by CIN (public MCA identifier).
+            Populated when any supplier registers a contract with a buyer.
+            Powers the Buyer Accountability Layer (Stage 4).
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.buyers (
+  id                    UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  cin                   VARCHAR(21)   UNIQUE NOT NULL,           -- MCA Corporate Identification Number
+  company_name          VARCHAR(255)  NOT NULL,
+  registered_address    TEXT,
+  procurement_email     VARCHAR(255),
+  procurement_phone     VARCHAR(15),
+  whatsapp_number       VARCHAR(15),
+  platform_registered   BOOLEAN       NOT NULL DEFAULT FALSE,    -- TRUE if buyer onboarded themselves
+  notification_email    VARCHAR(255),
+  created_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_buyers_cin              ON public.buyers(cin);
+CREATE UNIQUE INDEX idx_buyers_cin_unique ON public.buyers(cin);
+
+
+--------------------------------------------------------------------------------
+TABLE: contracts
+  Purpose : One row per contract uploaded by a supplier (both draft and signed).
+            Stores raw PDF path, extracted PVC parameters, and monitoring config.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.contracts (
+  id                        UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id               UUID          NOT NULL REFERENCES public.suppliers(id) ON DELETE CASCADE,
+  buyer_id                  UUID          REFERENCES public.buyers(id),
+  buyer_cin                 VARCHAR(21),                          -- denormalized for fast query
+  buyer_company_name        VARCHAR(255)  NOT NULL,
+  buyer_contact_email       VARCHAR(255),
+  buyer_contact_phone       VARCHAR(15),
+
+  -- Document storage
+  raw_pdf_path              VARCHAR(512),                         -- Supabase Storage path
+  raw_docx_path             VARCHAR(512),                         -- if uploaded as DOCX
+  contract_type             VARCHAR(10)   NOT NULL DEFAULT 'draft', -- draft | signed
+  is_signed                 BOOLEAN       NOT NULL DEFAULT FALSE,
+  contract_ref_number       VARCHAR(100),                         -- supplier-entered contract ID
+  effective_date            DATE,
+  expiry_date               DATE,
+
+  -- Extraction pipeline state
+  extraction_status         VARCHAR(30)   NOT NULL DEFAULT 'PENDING',
+  -- PENDING | PROCESSING | COMPLETE | FAILED | NEEDS_REVIEW
+  extraction_started_at     TIMESTAMPTZ,
+  extraction_completed_at   TIMESTAMPTZ,
+  extraction_method         VARCHAR(20),                          -- PYMUPDF | TESSERACT_OCR
+  extraction_quality_score  NUMERIC(5,4),                         -- 0.0000–1.0000
+  extraction_confidence     NUMERIC(5,4),                         -- min confidence across all fields
+
+  -- PVC clause presence & type
+  pvc_clause_present        BOOLEAN,
+  pvc_clause_type           VARCHAR(5),
+  -- A: % of input cost
+  -- B: index-linked absolute
+  -- C: base + material surcharge
+  -- D: quarterly weighted avg
+  -- E: mutual agreement trigger (HIGH RISK)
+  -- F: no PVC clause (HIGH RISK)
+
+  -- Full extracted formula stored as JSONB
+  pvc_formula_json          JSONB,
+  -- Shape: {
+  --   commodity_index: "MCX_STEEL_HRC" | "LME_COPPER" | ...,
+  --   threshold_pct: 0.0500,
+  --   threshold_absolute: null,
+  --   adjustment_formula_text: "...",
+  --   adjustment_formula_parsed: {...},
+  --   adjustment_frequency: "MONTHLY" | "QUARTERLY" | "ANNUAL" | "EVENT",
+  --   cap_pct: 0.10,
+  --   cap_absolute: null,
+  --   notice_period_days: 14,
+  --   dispute_mechanism: "ARBITRATION" | "COURT" | "BUYER_DECIDES",
+  --   baseline_price_source: "MCX_HISTORICAL" | "SUPPLIER_STATED",
+  --   raw_clause_text: "..."
+  -- }
+
+  -- Key extracted fields (denormalized from pvc_formula_json for query speed)
+  commodity_index           VARCHAR(50),                          -- e.g. MCX_STEEL_HRC
+  baseline_price            NUMERIC(14,4),
+  baseline_price_date       DATE,
+  threshold_pct             NUMERIC(8,4),
+  adjustment_frequency      VARCHAR(20),
+  cap_pct                   NUMERIC(8,4),
+  notice_period_days        INTEGER,
+  dispute_mechanism         VARCHAR(50),
+
+  -- Fairness scoring
+  fairness_score_total      NUMERIC(5,2),                         -- /25
+  fairness_breakdown        JSONB,
+  -- Shape: {
+  --   index_specificity:    { score: 5, weight: "high",   explanation: "..." },
+  --   adjustment_frequency: { score: 3, weight: "high",   explanation: "..." },
+  --   cap_structure:        { score: 4, weight: "medium", explanation: "..." },
+  --   notice_period:        { score: 2, weight: "high",   explanation: "..." },
+  --   dispute_resolution:   { score: 5, weight: "medium", explanation: "..." }
+  -- }
+
+  negotiation_brief_pdf_path VARCHAR(512),                        -- generated brief PDF
+  negotiation_brief_generated_at TIMESTAMPTZ,
+
+  -- Monitoring state (populated after signed contract registration)
+  monitoring_active         BOOLEAN       NOT NULL DEFAULT FALSE,
+  monitoring_activated_at   TIMESTAMPTZ,
+  estimated_monthly_volume  INTEGER,                              -- units/month (supplier-entered)
+  unit_of_measure           VARCHAR(30),                          -- MT | kg | pieces | etc.
+
+  -- Anonymized contract for Claude API (stored separately to prevent accidental PII leak)
+  anonymized_text_path      VARCHAR(512),                         -- Supabase Storage
+
+  created_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  deleted_at                TIMESTAMPTZ,
+
+  CONSTRAINT fk_contracts_supplier FOREIGN KEY (supplier_id) REFERENCES public.suppliers(id),
+  CONSTRAINT fk_contracts_buyer    FOREIGN KEY (buyer_id)    REFERENCES public.buyers(id)
+);
+
+CREATE INDEX idx_contracts_supplier_id      ON public.contracts(supplier_id);
+CREATE INDEX idx_contracts_buyer_id         ON public.contracts(buyer_id);
+CREATE INDEX idx_contracts_buyer_cin        ON public.contracts(buyer_cin);
+CREATE INDEX idx_contracts_commodity_index  ON public.contracts(commodity_index);
+CREATE INDEX idx_contracts_monitoring       ON public.contracts(monitoring_active) WHERE monitoring_active = TRUE;
+CREATE INDEX idx_contracts_extraction_status ON public.contracts(extraction_status);
+
+
+--------------------------------------------------------------------------------
+TABLE: commodity_prices   [TimescaleDB Hypertable — partitioned by week]
+  Purpose : Every price tick ingested from NexusX / MCX / LME.
+            Primary time-series store powering threshold evaluation.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.commodity_prices (
+  id                    BIGSERIAL,
+  commodity             VARCHAR(50)   NOT NULL,
+  -- MCX_STEEL_HRC | MCX_STEEL_CRC | MCX_STEEL_TMT |
+  -- MCX_COTTON_MEDIUM | MCX_COTTON_LONG |
+  -- MCX_CRUDE | MCX_NAPHTHA | MCX_HDPE | MCX_PP |
+  -- MCX_ALUMINUM | MCX_COPPER | LME_COPPER | LME_ALUMINUM |
+  -- MCX_RUBBER
+  exchange              VARCHAR(10)   NOT NULL,                    -- MCX | LME | ICE
+  instrument            VARCHAR(100),                              -- full instrument name
+  price                 NUMERIC(14,4) NOT NULL,
+  currency              VARCHAR(5)    NOT NULL DEFAULT 'INR',
+  price_type            VARCHAR(20)   NOT NULL DEFAULT 'SPOT',     -- SPOT | CLOSE | FUTURES
+  timestamp             TIMESTAMPTZ   NOT NULL,
+  source                VARCHAR(50)   NOT NULL,                    -- NEXUSX | STOOQ | QUANDL | MCX_OFFICIAL
+  ingestion_lag_ms      INTEGER,                                   -- latency monitoring
+  PRIMARY KEY (id, timestamp)
+);
+
+-- Convert to TimescaleDB hypertable partitioned by week
+SELECT create_hypertable('public.commodity_prices', 'timestamp',
+  chunk_time_interval => INTERVAL '1 week');
+
+CREATE INDEX idx_commodity_prices_commodity_ts
+  ON public.commodity_prices(commodity, timestamp DESC);
+
+CREATE INDEX idx_commodity_prices_source
+  ON public.commodity_prices(source, timestamp DESC);
+
+-- Continuous aggregate for hourly OHLC (TimescaleDB)
+CREATE MATERIALIZED VIEW commodity_prices_hourly
+WITH (timescaledb.continuous) AS
+SELECT
+  time_bucket('1 hour', timestamp) AS bucket,
+  commodity,
+  exchange,
+  FIRST(price, timestamp)  AS open,
+  MAX(price)               AS high,
+  MIN(price)               AS low,
+  LAST(price, timestamp)   AS close,
+  COUNT(*)                 AS tick_count
+FROM public.commodity_prices
+GROUP BY bucket, commodity, exchange;
+
+
+--------------------------------------------------------------------------------
+TABLE: macro_indicators
+  Purpose : Daily/monthly macro signals used as LNN model input features.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.macro_indicators (
+  id                    BIGSERIAL     PRIMARY KEY,
+  indicator             VARCHAR(50)   NOT NULL,
+  -- USDINR | BRENT_CRUDE | INDIA_MFG_PMI | GLOBAL_PMI |
+  -- WPI_STEEL | WPI_COTTON | WPI_CRUDE | WPI_ALUMINUM | WPI_COPPER | WPI_RUBBER
+  value                 NUMERIC(14,6) NOT NULL,
+  frequency             VARCHAR(10)   NOT NULL,                    -- DAILY | MONTHLY
+  reference_date        DATE          NOT NULL,
+  source                VARCHAR(50)   NOT NULL,
+  created_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX idx_macro_indicators_unique
+  ON public.macro_indicators(indicator, reference_date);
+
+CREATE INDEX idx_macro_indicators_indicator_date
+  ON public.macro_indicators(indicator, reference_date DESC);
+
+
+--------------------------------------------------------------------------------
+TABLE: lnn_models
+  Purpose : Registry of deployed LNN model versions per commodity.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.lnn_models (
+  id                    UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  commodity             VARCHAR(50)   NOT NULL,
+  version               VARCHAR(50)   NOT NULL,                    -- e.g. v1.0.0-steel
+  onnx_model_path       VARCHAR(512)  NOT NULL,                    -- storage path to .onnx file
+  scaler_path           VARCHAR(512)  NOT NULL,                    -- MinMaxScaler pickle path
+  train_start_date      DATE          NOT NULL,
+  train_end_date        DATE          NOT NULL,
+  mase_30d              NUMERIC(8,4),                              -- validation MASE at 30-day horizon
+  coverage_rate_80pct   NUMERIC(5,4),                              -- 80% CI coverage on test set
+  directional_accuracy  NUMERIC(5,4),                              -- up/down on 30-day horizon
+  is_active             BOOLEAN       NOT NULL DEFAULT FALSE,
+  deployed_at           TIMESTAMPTZ,
+  created_at            TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  UNIQUE (commodity, version)
+);
+
+CREATE INDEX idx_lnn_models_commodity_active
+  ON public.lnn_models(commodity, is_active) WHERE is_active = TRUE;
+
+
+--------------------------------------------------------------------------------
+TABLE: lnn_forecasts
+  Purpose : Persisted LNN inference output per commodity per inference run.
+            Cached for dashboard rendering; refreshed after each price tick.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.lnn_forecasts (
+  id                        UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  commodity                 VARCHAR(50)   NOT NULL,
+  lnn_model_id              UUID          NOT NULL REFERENCES public.lnn_models(id),
+  forecast_generated_at     TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  input_window_start        DATE          NOT NULL,               -- start of 60-day lookback
+  input_window_end          DATE          NOT NULL,               -- end of 60-day lookback (today)
+  baseline_price_at_forecast NUMERIC(14,4) NOT NULL,
+
+  -- 30-day horizon
+  horizon_30d_p10           NUMERIC(14,4),                        -- 10th percentile
+  horizon_30d_p50           NUMERIC(14,4),                        -- median (point forecast)
+  horizon_30d_p90           NUMERIC(14,4),                        -- 90th percentile
+
+  -- 60-day horizon
+  horizon_60d_p10           NUMERIC(14,4),
+  horizon_60d_p50           NUMERIC(14,4),
+  horizon_60d_p90           NUMERIC(14,4),
+
+  -- 90-day horizon
+  horizon_90d_p10           NUMERIC(14,4),
+  horizon_90d_p50           NUMERIC(14,4),
+  horizon_90d_p90           NUMERIC(14,4),
+
+  -- Pre-computed breach probability for threshold evaluation
+  sustained_breach_prob_30d NUMERIC(5,4),                         -- P(price > threshold for 30d)
+
+  inference_latency_ms      INTEGER,
+  created_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_lnn_forecasts_commodity_ts
+  ON public.lnn_forecasts(commodity, forecast_generated_at DESC);
+
+-- Keep only latest 7 days of forecasts per commodity (purge via Celery)
+
+
+--------------------------------------------------------------------------------
+TABLE: breach_events
+  Purpose : One row per contract breach episode.
+            Tracks the full lifecycle of a price threshold breach.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.breach_events (
+  id                            UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  contract_id                   UUID          NOT NULL REFERENCES public.contracts(id),
+  supplier_id                   UUID          NOT NULL REFERENCES public.suppliers(id),
+  commodity                     VARCHAR(50)   NOT NULL,
+
+  -- Breach window
+  breach_start_date             DATE          NOT NULL,
+  breach_end_date               DATE,                              -- NULL if still active
+
+  -- Prices
+  baseline_price                NUMERIC(14,4) NOT NULL,
+  threshold_price               NUMERIC(14,4) NOT NULL,            -- baseline × (1 + threshold_pct)
+  peak_price                    NUMERIC(14,4),
+  latest_price                  NUMERIC(14,4),
+
+  -- Financial entitlement
+  accumulated_entitlement_inr   NUMERIC(14,2) NOT NULL DEFAULT 0,
+  days_above_threshold          INTEGER       NOT NULL DEFAULT 0,
+  entitlement_per_unit          NUMERIC(12,4),
+  per_unit_calculation_json     JSONB,                             -- step-by-step calc for audit trail
+
+  -- LNN recommendation state
+  claim_window_recommendation   VARCHAR(20)   NOT NULL DEFAULT 'MONITOR',
+  -- CLAIM_NOW | MONITOR | HOLD
+  lnn_sustained_prob_30d        NUMERIC(5,4),
+  lnn_forecast_id               UUID          REFERENCES public.lnn_forecasts(id),
+  recommendation_updated_at     TIMESTAMPTZ,
+
+  -- Notice period
+  notice_deadline               DATE,
+  notice_days_remaining         INTEGER,
+  notice_expired                BOOLEAN       NOT NULL DEFAULT FALSE,
+
+  -- State
+  status                        VARCHAR(20)   NOT NULL DEFAULT 'ACTIVE',
+  -- ACTIVE | CLAIM_FILED | RESOLVED | EXPIRED | CLOSED
+  last_evaluated_at             TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+
+  -- Notifications sent
+  push_notification_sent        BOOLEAN       NOT NULL DEFAULT FALSE,
+  push_sent_at                  TIMESTAMPTZ,
+  voice_call_queued             BOOLEAN       NOT NULL DEFAULT FALSE,
+  voice_call_queued_at          TIMESTAMPTZ,
+
+  created_at                    TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at                    TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+
+  CONSTRAINT fk_breach_events_contract  FOREIGN KEY (contract_id)  REFERENCES public.contracts(id),
+  CONSTRAINT fk_breach_events_supplier  FOREIGN KEY (supplier_id)  REFERENCES public.suppliers(id)
+);
+
+CREATE INDEX idx_breach_events_contract_id    ON public.breach_events(contract_id);
+CREATE INDEX idx_breach_events_supplier_id    ON public.breach_events(supplier_id);
+CREATE INDEX idx_breach_events_status         ON public.breach_events(status) WHERE status = 'ACTIVE';
+CREATE INDEX idx_breach_events_commodity      ON public.breach_events(commodity);
+CREATE INDEX idx_breach_events_recommendation ON public.breach_events(claim_window_recommendation);
+
+
+--------------------------------------------------------------------------------
+TABLE: claims
+  Purpose : One row per price revision claim filed by a supplier against a buyer.
+            Full lifecycle from generation through settlement.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.claims (
+  id                        UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  breach_event_id           UUID          NOT NULL REFERENCES public.breach_events(id),
+  contract_id               UUID          NOT NULL REFERENCES public.contracts(id),
+  supplier_id               UUID          NOT NULL REFERENCES public.suppliers(id),
+  buyer_id                  UUID          REFERENCES public.buyers(id),
+  buyer_cin                 VARCHAR(21),                            -- denormalized
+
+  -- Claim amounts
+  claim_amount_per_unit     NUMERIC(12,4) NOT NULL,
+  units_reference_period    INTEGER,
+  total_claim_amount        NUMERIC(14,2) NOT NULL,
+  claim_basis_json          JSONB,
+  -- Shape: {
+  --   breach_start: "2025-03-01",
+  --   breach_end: "2025-04-15",
+  --   days_breached: 46,
+  --   avg_price_during_breach: 67200.00,
+  --   threshold_price: 60000.00,
+  --   formula_template: "B",
+  --   per_unit_inr: 142.00,
+  --   units: 350,
+  --   total: 49700.00
+  -- }
+
+  -- Generated documents
+  notice_pdf_path           VARCHAR(512),
+  appendix_pdf_path         VARCHAR(512),
+  negotiation_brief_url     VARCHAR(512),
+  documents_generated_at    TIMESTAMPTZ,
+
+  -- Activation
+  activation_method         VARCHAR(20)   NOT NULL,               -- VOICE | DASHBOARD | AUTO
+  voice_interaction_id      UUID,                                  -- FK set after insert
+
+  -- Filing timestamps
+  filed_at                  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+
+  -- Delivery tracking
+  email_delivery_status     VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+  -- PENDING | SENT | DELIVERED | FAILED
+  email_delivery_at         TIMESTAMPTZ,
+  email_opened_at           TIMESTAMPTZ,
+  sendgrid_message_id       VARCHAR(100),
+
+  whatsapp_delivery_status  VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+  whatsapp_delivery_at      TIMESTAMPTZ,
+  whatsapp_message_id       VARCHAR(100),
+
+  -- Buyer response deadline
+  buyer_response_deadline   DATE,
+  reminder_sent_at          TIMESTAMPTZ,
+
+  -- Buyer response
+  buyer_response            VARCHAR(20),
+  -- ACCEPTED | DISPUTED | PARTIAL | NULL (no response)
+  buyer_response_date       TIMESTAMPTZ,
+  buyer_accepted_amount     NUMERIC(14,2),
+  outstanding_balance       NUMERIC(14,2),
+  buyer_dispute_reason      TEXT,
+
+  -- Settlement
+  settlement_amount         NUMERIC(14,2),
+  settlement_date           TIMESTAMPTZ,
+  stitch_transaction_id     VARCHAR(100),
+  settlement_tolerance_met  BOOLEAN,                               -- amount within ±5%
+
+  -- Escalation
+  escalation_type           VARCHAR(30),
+  -- MSME_SAMADHAAN | ARBITRATION | NULL
+  escalation_initiated_at   TIMESTAMPTZ,
+  escalation_doc_path       VARCHAR(512),
+
+  -- Resolution
+  resolution_status         VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+  -- PENDING | DELIVERED | ACCEPTED | DISPUTED | PARTIAL |
+  -- SETTLED | ESCALATED | EXPIRED | WITHDRAWN
+  resolution_completed_at   TIMESTAMPTZ,
+
+  created_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+
+  CONSTRAINT fk_claims_breach     FOREIGN KEY (breach_event_id) REFERENCES public.breach_events(id),
+  CONSTRAINT fk_claims_contract   FOREIGN KEY (contract_id)     REFERENCES public.contracts(id),
+  CONSTRAINT fk_claims_supplier   FOREIGN KEY (supplier_id)     REFERENCES public.suppliers(id),
+  CONSTRAINT fk_claims_buyer      FOREIGN KEY (buyer_id)        REFERENCES public.buyers(id)
+);
+
+CREATE INDEX idx_claims_supplier_id       ON public.claims(supplier_id);
+CREATE INDEX idx_claims_buyer_id          ON public.claims(buyer_id);
+CREATE INDEX idx_claims_buyer_cin         ON public.claims(buyer_cin);
+CREATE INDEX idx_claims_breach_event_id   ON public.claims(breach_event_id);
+CREATE INDEX idx_claims_resolution_status ON public.claims(resolution_status);
+CREATE INDEX idx_claims_filed_at          ON public.claims(filed_at DESC);
+
+
+--------------------------------------------------------------------------------
+TABLE: buyer_accountability
+  Purpose : Aggregated claim outcome statistics per buyer.
+            Powers the Buyer PVC Honor Index (Stage 4).
+            Updated by Celery task after every claim status change.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.buyer_accountability (
+  id                        UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  buyer_id                  UUID          UNIQUE REFERENCES public.buyers(id),
+  buyer_cin                 VARCHAR(21)   UNIQUE NOT NULL,
+  buyer_name                VARCHAR(255)  NOT NULL,
+
+  -- Aggregate counts
+  total_valid_claims        INTEGER       NOT NULL DEFAULT 0,
+  claims_honored            INTEGER       NOT NULL DEFAULT 0,      -- ACCEPTED within deadline
+  claims_disputed           INTEGER       NOT NULL DEFAULT 0,
+  claims_timed_out          INTEGER       NOT NULL DEFAULT 0,      -- BUYER_NON_RESPONSIVE
+  claims_partial            INTEGER       NOT NULL DEFAULT 0,
+  claims_pending            INTEGER       NOT NULL DEFAULT 0,
+
+  -- Honor index metrics
+  honor_rate                NUMERIC(5,4),                          -- claims_honored / total_valid_claims
+  honor_rate_prior_6m       NUMERIC(5,4),                          -- for trend calculation
+  honor_rate_trend          VARCHAR(20),                           -- IMPROVING | STABLE | DETERIORATING
+  avg_resolution_days       NUMERIC(6,2),
+  avg_resolution_days_6m    NUMERIC(6,2),                          -- rolling 6-month
+
+  -- Financial summary
+  total_claimed_inr         NUMERIC(16,2) NOT NULL DEFAULT 0,
+  total_honored_inr         NUMERIC(16,2) NOT NULL DEFAULT 0,
+  total_settled_inr         NUMERIC(16,2) NOT NULL DEFAULT 0,
+
+  -- Visibility control
+  data_sufficient           BOOLEAN       NOT NULL DEFAULT FALSE,   -- TRUE when total_valid_claims >= 3
+  is_publicly_visible       BOOLEAN       NOT NULL DEFAULT FALSE,
+
+  -- Buyer notification state
+  low_honor_notified_at     TIMESTAMPTZ,                           -- when < 70% honor rate notified
+
+  last_claim_date           DATE,
+  last_updated              TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  created_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_buyer_accountability_cin       ON public.buyer_accountability(buyer_cin);
+CREATE INDEX idx_buyer_accountability_honor     ON public.buyer_accountability(honor_rate DESC);
+CREATE INDEX idx_buyer_accountability_visible   ON public.buyer_accountability(is_publicly_visible)
+  WHERE is_publicly_visible = TRUE;
+
+
+--------------------------------------------------------------------------------
+TABLE: voice_interactions
+  Purpose : Log of every outbound ElevenLabs + Twilio voice call.
+            Raw transcripts purged after 24h; intent + action retained.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.voice_interactions (
+  id                        UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id               UUID          NOT NULL REFERENCES public.suppliers(id),
+  breach_event_id           UUID          REFERENCES public.breach_events(id),
+  claim_id                  UUID          REFERENCES public.claims(id),
+
+  -- Telephony
+  call_sid                  VARCHAR(100)  UNIQUE,                   -- Twilio Call SID
+  twilio_from_number        VARCHAR(20),
+  twilio_to_number          VARCHAR(20),
+  elevenlabs_agent_id       VARCHAR(100),
+  voice_persona             VARCHAR(20),                            -- Priya | Kavitha | Alex
+
+  -- Call metadata
+  language                  VARCHAR(20)   NOT NULL,                 -- hi | ta | en
+  initiated_at              TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  answered_at               TIMESTAMPTZ,
+  ended_at                  TIMESTAMPTZ,
+  duration_seconds          INTEGER,
+  attempt_number            SMALLINT      NOT NULL DEFAULT 1,       -- 1, 2, or 3
+
+  -- Transcript (auto-purged at 24h via Celery)
+  raw_transcript            TEXT,
+  transcript_purge_at       TIMESTAMPTZ,
+
+  -- NLU result
+  supplier_utterance        TEXT,
+  intent_recognized         VARCHAR(30),
+  -- CONFIRM_FILING | SEND_DOCUMENT_ONLY | DEFER_24H | UNCLEAR | NO_ANSWER
+  intent_confidence         NUMERIC(5,4),
+  action_taken              VARCHAR(30),
+  -- CLAIM_GENERATED | DOCUMENT_SENT | DEFERRED | ESCALATED_TO_PUSH
+
+  -- Call status
+  status                    VARCHAR(20)   NOT NULL DEFAULT 'INITIATED',
+  -- INITIATED | RINGING | IN_PROGRESS | COMPLETED | NO_ANSWER | FAILED
+
+  created_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- Add FK back on claims table (added after voice_interactions exists)
+ALTER TABLE public.claims
+  ADD CONSTRAINT fk_claims_voice
+  FOREIGN KEY (voice_interaction_id) REFERENCES public.voice_interactions(id);
+
+CREATE INDEX idx_voice_supplier_id      ON public.voice_interactions(supplier_id);
+CREATE INDEX idx_voice_breach_event_id  ON public.voice_interactions(breach_event_id);
+CREATE INDEX idx_voice_call_sid         ON public.voice_interactions(call_sid);
+CREATE INDEX idx_voice_status           ON public.voice_interactions(status);
+
+
+--------------------------------------------------------------------------------
+TABLE: notifications
+  Purpose : Unified notification log for push (PWA) and WhatsApp messages.
+            Enables deduplication and read-state tracking.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.notifications (
+  id                        UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id               UUID          NOT NULL REFERENCES public.suppliers(id),
+  channel                   VARCHAR(15)   NOT NULL,                 -- PUSH | WHATSAPP | EMAIL
+  notification_type         VARCHAR(50)   NOT NULL,
+  -- BREACH_DETECTED | CLAIM_WINDOW_OPEN | NOTICE_PERIOD_WARNING |
+  -- CLAIM_DELIVERED | SETTLEMENT_RECEIVED | BUYER_NON_RESPONSIVE |
+  -- ESCALATION_OPTION | MONITORING_ALERT
+  reference_id              UUID,                                   -- ID of related entity
+  reference_type            VARCHAR(30),                            -- CONTRACT | BREACH | CLAIM
+
+  title                     VARCHAR(255),
+  body                      TEXT          NOT NULL,
+  payload_json              JSONB,                                  -- deep-link data for PWA
+
+  channel_message_id        VARCHAR(200),                           -- external ID (WhatsApp msg ID, etc.)
+  delivery_status           VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+  -- PENDING | SENT | DELIVERED | READ | FAILED
+  sent_at                   TIMESTAMPTZ,
+  delivered_at              TIMESTAMPTZ,
+  read_at                   TIMESTAMPTZ,
+  failure_reason            TEXT,
+
+  created_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_notifications_supplier_id ON public.notifications(supplier_id, created_at DESC);
+CREATE INDEX idx_notifications_type        ON public.notifications(notification_type);
+CREATE INDEX idx_notifications_status      ON public.notifications(delivery_status)
+  WHERE delivery_status = 'PENDING';
+
+
+--------------------------------------------------------------------------------
+TABLE: data_source_health
+  Purpose : Operational monitoring for commodity data ingestion sources.
+            Celery task writes heartbeat; alert fires if gap > 15 min.
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.data_source_health (
+  id                        BIGSERIAL     PRIMARY KEY,
+  source                    VARCHAR(50)   NOT NULL,                 -- NEXUSX | STOOQ | QUANDL
+  commodity                 VARCHAR(50)   NOT NULL,
+  status                    VARCHAR(20)   NOT NULL,                 -- OK | DEGRADED | FAILED
+  last_tick_received_at     TIMESTAMPTZ,
+  last_check_at             TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  consecutive_failures      INTEGER       NOT NULL DEFAULT 0,
+  failover_active           BOOLEAN       NOT NULL DEFAULT FALSE,
+  notes                     TEXT
+);
+
+CREATE UNIQUE INDEX idx_data_source_health_unique
+  ON public.data_source_health(source, commodity);
+
+
+--------------------------------------------------------------------------------
+TABLE: celery_task_log
+  Purpose : Lightweight audit trail for critical async tasks (optional,
+            complements Flower monitoring).
+--------------------------------------------------------------------------------
+
+CREATE TABLE public.celery_task_log (
+  id                        UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+  task_name                 VARCHAR(100)  NOT NULL,
+  -- extract_contract | evaluate_thresholds | run_lnn_inference |
+  -- generate_claim | initiate_voice_call | reconcile_settlement |
+  -- update_buyer_accountability
+  celery_task_id            VARCHAR(100)  UNIQUE,
+  reference_id              UUID,                                   -- contract_id, claim_id, etc.
+  reference_type            VARCHAR(30),
+  status                    VARCHAR(20)   NOT NULL DEFAULT 'QUEUED',
+  -- QUEUED | RUNNING | SUCCESS | FAILURE | RETRYING
+  attempt_number            SMALLINT      NOT NULL DEFAULT 1,
+  error_message             TEXT,
+  started_at                TIMESTAMPTZ,
+  completed_at              TIMESTAMPTZ,
+  duration_ms               INTEGER,
+  created_at                TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_celery_task_log_status    ON public.celery_task_log(status)
+  WHERE status IN ('QUEUED','RUNNING','RETRYING');
+CREATE INDEX idx_celery_task_log_reference ON public.celery_task_log(reference_id, task_name);
+
+
+================================================================================
+  REDIS KEY SCHEMA  (non-relational, documented for completeness)
+================================================================================
+
+commodity:latest:<COMMODITY>
+  Type    : Hash
+  Fields  : price, timestamp, source, exchange
+  TTL     : 10 minutes
+  Purpose : Latest tick per commodity for dashboard real-time display
+
+lnn:forecast:<COMMODITY>:latest
+  Type    : Hash (serialized JSON)
+  Fields  : horizon_30d_p50, horizon_30d_p10, horizon_30d_p90, sustained_breach_prob, generated_at
+  TTL     : 6 hours
+  Purpose : Cached LNN forecast; refreshed after each inference run
+
+breach:active:<CONTRACT_ID>
+  Type    : Hash
+  Fields  : breach_event_id, recommendation, accumulated_inr, notice_days_remaining
+  TTL     : 15 minutes
+  Purpose : Fast dashboard read without hitting PostgreSQL per tick
+
+session:<SUPPLIER_ID>
+  Type    : JSON (Supabase Auth managed)
+  Purpose : JWT session state
+
+celery:deferred:<SUPPLIER_ID>
+  Type    : String (timestamp of 24h defer expiry)
+  TTL     : 24 hours
+  Purpose : Suppresses re-alert for DEFER_24H voice response
+
+
+================================================================================
+  TIMESCALEDB CONFIGURATION SUMMARY
+================================================================================
+
+Hypertable      : commodity_prices
+Partition key   : timestamp
+Chunk interval  : 1 week
+Compression     : AFTER 30 days (segment by commodity)
+Retention       : 5 years (configured via Supabase TimescaleDB policy)
+
+Continuous agg  : commodity_prices_hourly (1-hour OHLC)
+Refresh policy  : every 5 minutes, lag 10 minutes
+
+
+================================================================================
+  ROW-LEVEL SECURITY POLICIES (summary)
+================================================================================
+
+suppliers             : supplier sees only own row
+contracts             : supplier sees only contracts where supplier_id = auth.uid() lookup
+breach_events         : supplier sees only own breach events
+claims                : supplier sees only own claims
+voice_interactions    : supplier sees only own calls
+notifications         : supplier sees only own notifications
+buyer_accountability  : READ for all authenticated suppliers (public index)
+lnn_forecasts         : READ for all authenticated suppliers
+commodity_prices      : READ for all authenticated suppliers
+buyers                : READ for all authenticated suppliers; WRITE via service role only
+lnn_models            : service role only
+
+
+================================================================================
+  ENTITY RELATIONSHIP SUMMARY
+================================================================================
+
+  auth.users
+    └─1:1──► suppliers
+                └─1:N──► contracts
+                            └─1:N──► breach_events
+                                        └─1:N──► claims
+                                                    └─N:1──► buyers
+                                                    └─N:1──► buyer_accountability (via buyer_cin)
+                                        └─1:N──► voice_interactions
+                                                    └─1:1──► claims (via voice_interaction_id)
+                └─1:N──► notifications
+                └─1:N──► voice_interactions
+
+  commodity_prices    ──► (no FK; joined by commodity VARCHAR)
+  lnn_forecasts       ──► lnn_models
+  breach_events       ──► lnn_forecasts (latest_forecast_id)
+  macro_indicators    ──► (standalone; consumed by LNN training pipeline)
+  data_source_health  ──► (standalone; operational monitoring)
+  celery_task_log     ──► (standalone; soft reference via reference_id)
+
+
+================================================================================
+  MIGRATION ORDER (respects FK dependencies)
+================================================================================
+
+  1.  suppliers
+  2.  buyers
+  3.  contracts
+  4.  commodity_prices          (hypertable — run create_hypertable after CREATE)
+  5.  commodity_prices_hourly   (continuous aggregate view)
+  6.  macro_indicators
+  7.  lnn_models
+  8.  lnn_forecasts
+  9.  breach_events
+  10. claims                    (initially without voice_interaction_id FK)
+  11. buyer_accountability
+  12. voice_interactions
+  13. ALTER TABLE claims ADD CONSTRAINT fk_claims_voice ...
+  14. notifications
+  15. data_source_health
+  16. celery_task_log
+  17. Apply RLS policies
+
+
+================================================================================
+  END OF SCHEMA
+  ProcureLink DB Schema v1.0 | Team Hello Kitty | CSI-VITC ORIGINS 2026
+================================================================================

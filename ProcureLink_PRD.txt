@@ -1,0 +1,1709 @@
+================================================================================
+PRODUCT REQUIREMENTS DOCUMENT
+ProcureLink — Autonomous Contract Intelligence Platform for MSME Suppliers
+Version 1.0 | CSI-VITC ORIGINS 2026 | Team: Hello Kitty
+Authors: Rishith Raswant, Tushaar Bharara
+Domain: Supply Chain Finance
+================================================================================
+
+────────────────────────────────────────────────────────────────────────────────
+TABLE OF CONTENTS
+────────────────────────────────────────────────────────────────────────────────
+
+1.  Document Purpose & Scope
+2.  Background & Market Context
+3.  Problem Statement (Detailed)
+4.  Product Vision & Strategy
+5.  User Personas
+6.  Product Scope — In & Out
+7.  Functional Requirements (Feature-by-Feature)
+    7.1  Stage 1 — Pre-Signing Clause Intelligence Agent
+    7.2  Stage 2 — LNN Commodity Monitoring Engine
+    7.3  Stage 3 — Autonomous Claim Filing + Voice Activation
+    7.4  Stage 4 — Buyer Accountability Layer
+    7.5  Dashboard & Supplier Experience
+    7.6  Notifications & Alerts
+8.  Non-Functional Requirements
+9.  System Architecture & Technical Specifications
+10. Data Models
+11. API Contracts
+12. Integration Specifications
+13. LNN Model Specification
+14. Security & Privacy Requirements
+15. Metrics & Success Criteria
+16. Risks & Mitigations
+17. Build Plan (36-Hour Hackathon Execution)
+18. Post-Hackathon Roadmap
+19. Open Questions & Decisions
+
+────────────────────────────────────────────────────────────────────────────────
+1. DOCUMENT PURPOSE & SCOPE
+────────────────────────────────────────────────────────────────────────────────
+
+This Product Requirements Document defines the complete specification for
+ProcureLink v1.0 — a supply chain finance intelligence platform targeting Indian
+MSME manufacturers. It is the authoritative reference for what to build, why
+each feature exists, how systems interact, and how success is measured.
+
+This PRD covers the full product lifecycle from initial contract upload through
+settlement reconciliation. It is written for a team building under hackathon
+constraints and therefore distinguishes between MVP requirements (must ship in
+36 hours) and post-hackathon requirements (v1.1 and beyond) throughout.
+
+Anything not listed in this document is explicitly out of scope for v1.0.
+
+────────────────────────────────────────────────────────────────────────────────
+2. BACKGROUND & MARKET CONTEXT
+────────────────────────────────────────────────────────────────────────────────
+
+2.1 The Indian MSME Supply Chain Reality
+
+India has approximately 63 million Micro, Small, and Medium Enterprises (MSMEs),
+contributing roughly 30% of GDP and employing over 110 million people. A
+significant proportion of these — particularly in the ₹15-500 crore revenue band
+— are manufacturers supplying large anchor buyers in automotive (auto components
+account for ₹3.5 lakh crore), textiles (₹7 lakh crore), packaging, electronics
+assembly, and chemicals.
+
+These supplier-buyer relationships are structurally asymmetric. The anchor buyer
+(an OEM, large retailer, or export house) controls deal economics: it drafts
+contracts, sets payment terms, and defines price revision mechanisms. The MSME
+supplier, dependent on the buyer for 40-70% of revenue, has limited leverage.
+This asymmetry is the root cause of the problem ProcureLink addresses.
+
+2.2 The Price Variation Clause: An Underutilized Financial Instrument
+
+Most long-duration manufacturing supply contracts (12 months+) contain a Price
+Variation Clause (PVC) — a provision that allows unit prices to be revised when
+input commodity costs move beyond a defined threshold. In theory, this protects
+the supplier from commodity price shocks. In practice, it provides protection
+only to suppliers who:
+
+  (a) Have a PVC clause that is genuinely useful (many are capped or structured
+      to be practically worthless)
+  (b) Monitor commodity prices continuously against their contract thresholds
+  (c) Know when a threshold has been breached
+  (d) File a formal price revision claim within the contractual notice period
+  (e) Have the documentation and confidence to make the claim stick
+
+The vast majority of Indian MSME suppliers satisfy none of these conditions.
+Steel prices moved 40-80% in commodity shock years (FY22, FY23). A typical
+auto-component MSME with ₹5 crore annual revenue supplying steel-intensive
+parts could be losing ₹30-50 lakh per year in legitimate, contractually valid
+price revision entitlements — simply because no system exists to identify,
+calculate, and file these claims automatically.
+
+2.3 The Regulatory Tailwind
+
+The Government of India has been steadily strengthening MSME protections:
+
+- MSME Samadhaan (2017, updated 2023): Online dispute resolution for delayed
+  payments to MSMEs. Allows suppliers to file payment delay complaints against
+  buyers who have not paid within 45 days of invoice.
+
+- SEBI ESG Disclosure Requirements (2023): Listed companies must now disclose
+  MSME payment delays in their annual reports under Business Responsibility and
+  Sustainability Reporting (BRSR). This creates reputational pressure on large
+  buyers to honor MSME commitments.
+
+- RBI TReDS Mandate Expansion: The Trade Receivables Discounting System (TReDS)
+  now mandates participation from all companies with turnover above ₹500 crore.
+  This opens digital supply chain finance infrastructure to more MSMEs.
+
+These regulatory developments are directionally aligned with ProcureLink's
+thesis and create both a policy tailwind and a natural distribution channel
+(MSME Samadhaan integration as an escalation path within the platform).
+
+2.4 The Competitive Landscape
+
+No product currently addresses the PVC clause as a data structure with commodity
+price integration. The adjacent spaces and why they fall short:
+
+Contract Management Software (DocuSign, SpotDraft, Lexi): Store and e-sign
+contracts. No commodity integration, no breach detection, no claim generation.
+Built for legal teams at large enterprises, not for MSME factory owners.
+
+Supply Chain Finance Platforms (C2FO, Drip Capital, M1xchange, RXIL): Provide
+early payment discounting against outstanding invoices. Assume the invoice amount
+is already correct — they do not address whether the supplier is undercharging
+due to unclaimed PVC entitlements. They also require anchor buyer onboarding,
+creating a cold-start problem.
+
+Legal Tech for Contracts (Kira Systems, Luminance): Extract contract clauses for
+large enterprise legal teams. No commodity price integration, no claim
+generation, pricing not suited for MSMEs, and not built for Indian contract
+formats.
+
+Commodity Price Monitoring (MCX trading platforms, Bloomberg): Provide price
+data without any contract linkage. Cannot tell a supplier that today's MCX steel
+price has triggered their specific contract's revision clause.
+
+ProcureLink's uniqueness: the intersection of (contract clause extraction) +
+(live commodity monitoring) + (optimal claim timing via LNN) + (autonomous claim
+generation) + (voice-activated filing in Indian languages) + (buyer
+accountability tracking). This combination does not exist anywhere.
+
+────────────────────────────────────────────────────────────────────────────────
+3. PROBLEM STATEMENT (DETAILED)
+────────────────────────────────────────────────────────────────────────────────
+
+3.1 Core Problem
+
+MSME manufacturers in India sign long-term supply contracts under severe
+information asymmetry. The buyer's legal team drafted the contract; the
+supplier's "review" is the owner reading it on a Sunday night. As a result:
+
+  (a) PVC clauses are absent, capped into uselessness, or reference vague
+      "market rates" rather than verifiable commodity indices like MCX or LME.
+
+  (b) When commodity prices spike, suppliers do not have a system to know
+      whether their specific contract's threshold has been breached.
+
+  (c) When they do discover a breach, the contractual notice period (often 7-15
+      days) has already expired.
+
+  (d) When a breach is active and within notice period, suppliers are unable to
+      quickly generate the formal, clause-cited, calculation-transparent
+      documentation that makes a price revision claim legally defensible.
+
+  (e) Even with documentation, suppliers fear filing. A rejected claim damages
+      the buyer relationship. The financial cost of absorbing the commodity
+      spike feels smaller than the perceived relationship risk.
+
+3.2 The Notice Period Problem
+
+The notice period is the single most destructive mechanism for eliminating
+supplier entitlement. A contract may state: "Price revision claims must be
+submitted within 7 days of the relevant price change." If a steel price spike
+began on April 3rd and the supplier discovers it on April 11th, the entire
+entitlement for that spike is void. No tool exists to monitor this on behalf
+of the supplier.
+
+3.3 The Documentation Problem
+
+Even suppliers who know they are entitled, and are within the notice window,
+struggle to create defensible documentation. A formal price revision claim
+requires: the exact clause text, the baseline commodity price at contract
+signing, the current index value, the formula calculation from delta to per-unit
+revision, and typically a formal letter citing all of the above. Drafting this
+manually takes 2-5 days and most MSME owners cannot do it without legal help.
+
+3.4 The Pre-Signing Problem
+
+Upstream of both notice and documentation problems is a pre-signing problem:
+suppliers sign contracts that were never designed to protect them. A PVC clause
+with a 3% annual cap and quarterly adjustment frequency is not a protection
+mechanism — it is a formality that sounds like protection. No tool exists to
+help MSME suppliers evaluate a PVC clause before signing, or to generate a
+counter-proposal with fairer clause language.
+
+3.5 The Power Asymmetry Problem
+
+Even a perfectly documented, timely, formally filed claim may be ignored by a
+powerful buyer. Small suppliers have no platform-level recourse. The only
+existing mechanism (MSME Samadhaan) is a government dispute resolution portal
+that requires the supplier to escalate formally — a step most avoid because it
+permanently damages the buyer relationship.
+
+ProcureLink's buyer accountability layer addresses this structurally: by
+publishing aggregated, anonymized buyer PVC honor rates, it creates reputational
+pressure at scale that individual supplier negotiations cannot generate.
+
+────────────────────────────────────────────────────────────────────────────────
+4. PRODUCT VISION & STRATEGY
+────────────────────────────────────────────────────────────────────────────────
+
+4.1 Vision Statement
+
+ProcureLink exists to eliminate the information asymmetry that allows large
+buyers to extract value from MSME suppliers through contract design. Every MSME
+supplier using ProcureLink should be able to enter every contract knowing whether
+it is fair, get paid exactly what they are contractually entitled to, and do so
+without a lawyer, without manual monitoring, and without fear of the buyer
+relationship.
+
+4.2 Strategic Positioning
+
+ProcureLink is not a supply chain finance company. It does not lend money, take
+receivables, or factor invoices. It is an intelligence and automation layer that
+ensures suppliers are pricing their invoices correctly in the first place, and
+claiming every revision they are entitled to.
+
+This positioning is deliberate:
+- No regulatory licensing required (not an NBFC, not a payment aggregator)
+- Supplier-side only — no buyer onboarding needed, eliminating cold-start
+- Defensible moat: the buyer accountability dataset compounds with scale
+- Natural upsell path to SCF platforms: suppliers with ProcureLink-validated
+  invoices are lower-risk candidates for early payment discounting
+
+4.3 v1.0 Positioning (Hackathon)
+
+For the hackathon submission, ProcureLink demonstrates a complete working loop:
+contract upload → clause extraction → commodity monitoring → voice-activated
+claim filing → settlement tracking. The demo is designed to make the judges
+understand the problem viscerally and the solution technically.
+
+────────────────────────────────────────────────────────────────────────────────
+5. USER PERSONAS
+────────────────────────────────────────────────────────────────────────────────
+
+PRIMARY PERSONA: Rajesh — MSME Factory Owner
+
+  Profile: Owns a steel-intensive auto component manufacturing unit in Pune.
+  Revenue ₹4-8 crore annually. Supplies to 2-3 large OEMs under annual contracts.
+  Education: diploma in engineering. Uses WhatsApp heavily, uses laptop rarely.
+  Has heard of MCX but does not watch it. Signed his last contract without
+  reading the PVC clause carefully.
+
+  Pain: "Main jaanta hun mujhe zyada milna chahiye tha, par main prove kaise
+  karun aur buyer ko kaise boluun?" (I know I should be getting more, but how
+  do I prove it and how do I tell the buyer?)
+
+  Needs: Be told in his language that he's entitled, be shown the number, have
+  the paperwork done for him, and be able to authorize it in one step.
+
+  How ProcureLink serves him: Stages 1, 2, 3. The ElevenLabs voice call is
+  specifically built for Rajesh — he is on the factory floor, not at a desk.
+
+SECONDARY PERSONA: Priya — Supply Chain Finance Analyst at a mid-tier NBFC
+
+  Profile: Evaluates MSME credit risk for supply chain finance products. Needs
+  better signals on whether MSME borrowers are systematically undercharging their
+  buyers (which understates their true revenue capacity). Currently relies on
+  audited financials which lag reality by 12+ months.
+
+  Needs: Real-time commodity exposure data mapped to specific MSME contracts.
+  Buyer accountability data (does this buyer actually pay what they owe?).
+
+  How ProcureLink serves her: API access to buyer accountability index and
+  aggregate commodity exposure signals. (v1.1 roadmap)
+
+TERTIARY PERSONA: Compliance Officer at a Listed Anchor Buyer
+
+  Profile: Needs to report MSME payment compliance under SEBI BRSR requirements.
+  Currently compiling this data manually from AP records.
+
+  How ProcureLink serves them: Buyer PVC honor index provides third-party
+  verified compliance data. (v1.2 roadmap)
+
+────────────────────────────────────────────────────────────────────────────────
+6. PRODUCT SCOPE — IN & OUT
+────────────────────────────────────────────────────────────────────────────────
+
+IN SCOPE — v1.0 (Hackathon Build)
+
+  - PVC clause extraction for 6 formula templates from uploaded PDF contracts
+  - Fairness scoring on 5 dimensions with plain-language explanation
+  - Negotiation brief generation with specific redline clause language
+  - Real-time MCX/LME price ingestion for 6 commodities via NexusX
+  - LNN-powered 30/60/90-day commodity price forecast with confidence intervals
+  - Optimal claim window recommendation (CLAIM NOW / MONITOR / HOLD)
+  - Accumulated entitlement calculation (real-time ₹X counter per contract)
+  - ElevenLabs outbound voice call in Hindi, Tamil, and English (demo scope)
+  - Single-utterance voice-activated claim filing ("haan" / "yes")
+  - Formal claim notice PDF generation with clause citation and calculation audit
+  - MCX price chart generation with threshold annotation
+  - LNN forecast chart generation
+  - Email + WhatsApp Business API claim delivery to buyer
+  - Buyer response deadline tracking with automated reminder
+  - Stitch bank connection for supplier onboarding and settlement reconciliation
+  - Supplier dashboard: commodity charts, active contracts, breach alerts,
+    claim history, entitlement counter
+  - Buyer accountability display: honor rate, average resolution time
+
+OUT OF SCOPE — v1.0
+
+  - Universal contract clause extraction (scoped to 6 PVC formula types only)
+  - Legal enforcement or court filing automation
+  - Buyer-side onboarding or buyer portal
+  - Non-Indian jurisdictions (CSRD/BRSR reporting out of scope)
+  - Paper/handwritten invoice OCR below 0.7 extraction quality threshold
+  - Multi-party contracts (three-way or consortium contracts)
+  - Dispute arbitration workflow beyond generating the documentation
+  - Mobile native app (PWA for v1.0)
+  - Non-manufacturing contract types (service contracts, IT contracts)
+  - Languages beyond Hindi, Tamil, English for v1.0 voice (Marathi, Telugu,
+    Gujarati, Kannada planned for v1.1)
+
+────────────────────────────────────────────────────────────────────────────────
+7. FUNCTIONAL REQUIREMENTS
+────────────────────────────────────────────────────────────────────────────────
+
+7.1 STAGE 1 — PRE-SIGNING CLAUSE INTELLIGENCE AGENT
+
+FR-1.1 Contract Upload
+  - Supplier must be able to upload a contract in PDF or DOCX format
+  - Maximum file size: 50MB
+  - System must accept both text-layer PDFs and scanned documents
+  - Processing must begin within 5 seconds of upload confirmation
+  - Supplier must see a real-time processing status indicator
+
+FR-1.2 Document Parsing Pipeline
+  - System must attempt text extraction using PyMuPDF as primary method
+  - If text extraction quality score < 0.7 (measured by character confidence),
+    system must automatically fall back to Tesseract OCR with
+    Hindi/English bilingual models
+  - Scanned documents must be pre-processed with deskewing and noise reduction
+    before OCR
+  - Layout analysis must identify clause boundaries, section headers, and
+    numbered provisions using pdfplumber
+  - Extraction quality score must be stored and surfaced to the supplier if
+    document quality is low
+
+FR-1.3 PVC Clause Detection and Extraction
+  - System must detect whether a PVC clause exists in the contract
+  - System must classify the detected clause into one of 6 formula templates:
+    Template A: Percentage of input cost (e.g., price varies by X% per Y% change)
+    Template B: Index-linked absolute adjustment (₹Z per unit per ₹100/tonne change)
+    Template C: Base price plus material surcharge (fixed base + variable component)
+    Template D: Quarterly weighted average revision (avg index over preceding quarter)
+    Template E: Mutual agreement trigger (no automatic revision)
+    Template F: No PVC clause present
+  - Templates E and F must be flagged as HIGH RISK automatically
+  - System must extract and store:
+    - Commodity index reference (MCX/LME instrument name or "unspecified")
+    - Threshold percentage or absolute value
+    - Adjustment formula (complete mathematical expression)
+    - Adjustment frequency (monthly/quarterly/annual/event-triggered)
+    - Price revision cap (percentage or absolute, if present)
+    - Notice period (days within which claim must be filed post-breach)
+    - Dispute resolution mechanism (arbitration/court/buyer-decides)
+  - Extraction must be performed via Claude API (claude-sonnet-4-6) with a
+    structured prompt chain: Extract → Classify → Validate → Normalize
+  - Claude must return structured JSON, never free text, for downstream processing
+  - System must validate extracted JSON against a Pydantic schema before storage
+  - If extraction confidence < 0.6 on any field, that field must be flagged for
+    manual review
+
+FR-1.4 Clause Fairness Scoring
+  - System must score the extracted PVC clause on 5 dimensions, each 1-5:
+
+    Index Specificity (weight: high)
+      5 = Named, verifiable public index (MCX steel, LME copper, Brent crude)
+      3 = Category reference ("steel price")
+      1 = Vague reference ("market rate" or "as mutually agreed")
+
+    Adjustment Frequency (weight: high)
+      5 = Monthly or event-triggered
+      3 = Quarterly
+      1 = Annual or longer
+
+    Cap Structure (weight: medium)
+      5 = No cap on revision percentage
+      3 = Cap exists but > 15% per adjustment
+      1 = Cap ≤ 5% per adjustment
+
+    Notice Period (weight: high)
+      5 = ≥ 30 days after breach
+      3 = 15-30 days after breach
+      1 = < 7 days after breach
+
+    Dispute Resolution (weight: medium)
+      5 = Arbitration with defined timeline (≤ 60 days)
+      2 = Court litigation
+      1 = Buyer-decides / escalation to buyer management
+
+  - Composite score = weighted average × 5. Displayed as X/25.
+  - Score interpretation:
+    < 10: HIGH RISK — negotiation strongly recommended
+    10-16: MODERATE RISK — specific dimensions need improvement
+    17-22: REASONABLE PROTECTION — minor improvements suggested
+    > 22: WELL-STRUCTURED CLAUSE
+
+  - Each dimension score must be accompanied by a plain-language explanation
+    in English (Hindi translation planned for v1.1)
+
+FR-1.5 Negotiation Brief Generation
+  - For every dimension scoring ≤ 3, system must generate:
+    (a) A plain-language explanation of why this term is unfair
+    (b) A specific redline suggestion with actual Indian commercial contract
+        language (not generic templates)
+    (c) A market standard reference drawn from the platform's contract database
+        ("80% of auto component contracts use monthly MCX-linked adjustment")
+  - The brief must be downloadable as a PDF
+  - The brief must be available in a "clean" version with no ProcureLink
+    branding for supplier dignity in buyer negotiations
+  - Generation must complete within 30 seconds of extraction completion
+
+FR-1.6 Final Contract Registration
+  - When supplier uploads final signed contract, system must:
+    (a) Run extraction pipeline (same as above)
+    (b) Extract and store PVC formula parameters as monitoring rules
+    (c) Register contract in the commodity monitoring pipeline (Stage 2)
+    (d) Confirm registration to supplier with a summary of what will be monitored
+  - Registration must activate within 60 seconds of signed contract upload
+
+7.2 STAGE 2 — LNN COMMODITY MONITORING ENGINE
+
+FR-2.1 Commodity Data Ingestion
+  - System must ingest real-time price ticks for the following instruments:
+    MCX Steel (hot rolled coil, cold rolled coil, TMT bars)
+    MCX Cotton (medium staple, long staple)
+    MCX Crude Oil and derivatives (crude, naphtha, HDPE, polypropylene)
+    MCX Aluminum (primary)
+    MCX/LME Copper (cathode)
+    MCX Natural Rubber (RSS4)
+  - Ingestion frequency: every 5 minutes during MCX market hours (09:00-23:30 IST)
+  - Off-market: daily close price ingested at 23:45 IST
+  - Primary source: MCX official data API via NexusX WebSocket stream
+  - Fallback source: stooq.com and quandl for each instrument
+  - All price data must be stored in TimescaleDB hypertable partitioned by week
+  - System must alert operations team if primary source is unavailable for > 15
+    minutes
+
+FR-2.2 Macro Covariate Ingestion
+  - System must ingest the following macro signals for LNN model inputs:
+    USD/INR spot rate (RBI reference rate, daily)
+    Brent crude futures (ICE, daily close)
+    India Manufacturing PMI (monthly, Markit/S&P)
+    Global PMI Composite (monthly, JPMorgan)
+    India WPI sub-indices (monthly, DPIIT) by commodity category
+  - These are used as features in the LNN model, not for direct threshold
+    evaluation
+
+FR-2.3 LNN Model Specification
+  - Architecture: Liquid Neural Network using Neural Circuit Policies (ncps)
+    library with PyTorch backend
+  - Model is trained per commodity (6 separate models)
+  - Input features per commodity: 9 (price + 4 technical + 4 macro)
+    Normalized spot price
+    5-day moving average (normalized)
+    20-day moving average (normalized)
+    60-day moving average (normalized)
+    Price momentum (5-day rate of change)
+    Rolling 20-day volatility (standard deviation)
+    USD/INR spot (normalized)
+    Brent crude spot (normalized)
+    Relevant WPI sub-index (normalized)
+  - Output: probability distribution over price levels at 30, 60, and 90 days
+  - Training data: 5 years of historical MCX prices + macro covariates
+  - Pre-trained weights shipped with the application (training done pre-hackathon)
+  - Model exported to ONNX for inference efficiency
+  - Inference runs on NexusX compute, triggered after every price tick ingestion
+  - Inference latency target: < 500ms per commodity model
+  - Model accuracy metric: MASE (Mean Absolute Scaled Error) < 1.2 vs naive
+    seasonal baseline on 30-day horizon (measured on held-out test set)
+  - Full retraining pipeline: weekly, on latest 90 days data, via Celery
+    scheduled task
+
+FR-2.4 Threshold Evaluation Engine
+  - For every new price tick, system must evaluate all active contracts
+    monitoring that commodity
+  - Evaluation logic per contract:
+    Step 1: current_price vs (baseline_price × (1 + threshold_pct)) → binary
+            breach flag
+    Step 2: If breach_flag = TRUE:
+            Retrieve latest LNN 30-day forecast for that commodity
+            Calculate P(price > threshold for next 30 days) = sustained_breach_prob
+            Assign claim_window_recommendation:
+              sustained_breach_prob > 0.70 → CLAIM_NOW
+              sustained_breach_prob 0.40-0.70 → MONITOR (re-evaluate in 5 days)
+              sustained_breach_prob < 0.40 → HOLD (spike likely transient)
+    Step 3: Calculate accumulated_entitlement:
+            days_above_threshold × per_unit_entitlement × estimated_monthly_volume
+            Per_unit_entitlement = (current_price - threshold_price) / price_delta_per_unit
+            (formula-specific calculation from Stage 1 extraction)
+  - Evaluation must complete within 2 seconds of price tick ingestion
+  - All breach events must be persisted to breach_events table
+  - When claim_window_recommendation transitions to CLAIM_NOW:
+    System must trigger push notification to supplier dashboard
+    System must queue voice_call_task (see Stage 3)
+    Transition event must be logged with timestamp
+
+FR-2.5 Supplier Dashboard Data
+  - For each active contract, system must provide:
+    Current commodity price (live, updated every 5 minutes)
+    PVC threshold price (static, from contract)
+    Breach status (active / not breached)
+    Days above threshold (if breached)
+    Accumulated entitlement (₹, real-time counter)
+    Claim window recommendation (CLAIM NOW / MONITOR / HOLD)
+    LNN forecast chart data (30/60/90 day with confidence band)
+    Notice period countdown (days remaining if breach is active)
+  - All data must be served via Supabase Realtime subscriptions for live updates
+
+7.3 STAGE 3 — AUTONOMOUS CLAIM FILING + VOICE ACTIVATION
+
+FR-3.1 Voice Call Initiation
+  - When claim_window_recommendation = CLAIM_NOW and no active claim exists:
+    System must initiate an outbound call to supplier's registered mobile number
+    via ElevenLabs Conversational AI API + Twilio telephony
+  - Language selection rule:
+    Supplier state = Maharashtra → Marathi (v1.1) / Hindi (v1.0 fallback)
+    Supplier state = Tamil Nadu → Tamil
+    Supplier state = Gujarat → Gujarati (v1.1) / Hindi (v1.0 fallback)
+    Supplier state = Andhra Pradesh / Telangana → Telugu (v1.1) / English (v1.0)
+    Supplier state = Karnataka → Kannada (v1.1) / English (v1.0)
+    All other states → Hindi
+  - v1.0 ships with Hindi, Tamil, English
+  - Call must be attempted up to 3 times with 30-minute intervals if unanswered
+  - If all 3 attempts fail: push notification to dashboard + WhatsApp message
+
+FR-3.2 Voice Call Script
+  - The voice agent must communicate (in selected language):
+    Greeting + identification ("ProcureLink se bol raha hoon")
+    Buyer name and contract reference
+    Commodity name and current price vs threshold
+    Per-unit entitlement (₹X per unit)
+    Total accumulated entitlement (₹Y total)
+    LNN recommendation summary ("hamara forecast kehta hai 43 din aur badhega")
+    Notice period status ("aapke paas X din hai")
+    Explicit action prompt: "Claim file karne ke liye 'haan' bolein, ya 'review'
+    bolein document pehle dekhne ke liye, ya 'baad mein' bolein agar aap
+    abhi nahi karna chahte"
+  - Valid responses:
+    "haan" / "yes" / "ha" / "bilkul" → CONFIRM_FILING
+    "review" / "dekho" / "pehle dekhunga" → SEND_DOCUMENT_ONLY
+    "baad mein" / "later" / "nahi" → DEFER_24H
+  - On CONFIRM_FILING: proceed to FR-3.3
+  - On SEND_DOCUMENT_ONLY: generate and email document, no filing
+  - On DEFER_24H: suppress alert for 24 hours, re-evaluate
+  - Supplier response must be transcribed and stored with call SID
+
+FR-3.3 Claim Package Generation
+  Document 1 — Price Revision Claim Notice
+    Supplier legal name and GSTIN
+    Contract reference number and date
+    Buyer legal name and registered address
+    Subject line: "Notice of Price Revision Claim under Clause [X.X] of
+    Agreement dated [DATE]"
+    Body must include:
+      Full text of relevant PVC clause (extracted from contract)
+      Baseline commodity price at contract effective date (with source citation)
+      Current commodity price (MCX date and value)
+      Threshold price (calculated from formula)
+      Date threshold first breached
+      Calculation methodology (step-by-step, formatted as a numbered list)
+      Revised unit price
+      Effective date for revised pricing
+      Total claim amount for units supplied since breach date
+      Response deadline (based on contractual notice period)
+      Dispute resolution reminder (clause reference)
+    Formatting: A4, professional letterhead, WeasyPrint-generated PDF
+    Digital signature: Aadhaar eSign API if supplier has pre-enrolled
+                       (digital signature block without eSign if not enrolled)
+
+  Document 2 — Supporting Data Appendix
+    MCX/LME price chart for relevant commodity, past 90 days
+    Threshold line overlaid as horizontal reference
+    Breach start date annotated with vertical marker
+    LNN 30-day forecast chart with 70% confidence band
+    Calculation audit trail: every arithmetic step labeled and sourced
+    Data provenance: MCX official data, timestamped retrieval, NexusX ingestion
+    Generated as a single PDF appendix, attached to Document 1
+
+FR-3.4 Claim Delivery
+  - Email:
+    To: buyer procurement contact email (from contract or supplier-entered)
+    CC: supplier's registered email
+    Subject: "Price Revision Claim — [Contract Ref] — [Commodity] — [Date]"
+    Body: professional cover note, attachments: claim notice + appendix
+    Delivery via SendGrid with open/delivery tracking
+  - WhatsApp Business API:
+    To: buyer procurement contact WhatsApp number (if provided)
+    Message: brief claim summary + PDF attachment link
+    This is secondary delivery; email is primary
+  - Both deliveries must be attempted in parallel, not sequentially
+  - Delivery timestamps must be stored for notice period tracking
+
+FR-3.5 Buyer Response Tracking
+  - System must calculate buyer_response_deadline = claim_delivery_timestamp
+    + contractual_notice_period_days
+  - At (deadline - 3 days): automated reminder email sent to buyer
+  - At deadline: if no buyer response logged:
+    Platform flags claim as BUYER_NON_RESPONSIVE
+    Supplier notified via push + WhatsApp
+    Option presented to:
+      (a) Generate MSME Samadhaan pre-filled application
+      (b) Generate arbitration demand letter
+  - Supplier can manually log buyer response (accepted / disputed / partial)
+  - On ACCEPTED: activate Stitch settlement reconciliation (see FR-3.6)
+  - On DISPUTED: generate dispute documentation package
+  - On PARTIAL: flag partial payment, calculate outstanding balance
+
+FR-3.6 Settlement Reconciliation (Stitch Integration)
+  - On ACCEPTED claim:
+    System monitors supplier's Stitch-connected bank account for incoming
+    payments from the buyer's registered bank identifier
+    When payment received within 30 days of acceptance:
+    Reconciliation engine checks: payment_amount ≈ claim_amount (± 5% tolerance)
+    On match: claim marked SETTLED, buyer accountability record updated
+    Supplier notified: "Claim ₹X settled. ₹Y received. Case closed."
+    On mismatch: partial settlement flagged, balance tracked
+  - Stitch webhook must be configured to trigger on any payment from buyer
+    IFSC code range
+
+7.4 STAGE 4 — BUYER ACCOUNTABILITY LAYER
+
+FR-4.1 Buyer Record Management
+  - Every claim outcome is logged against buyer's CIN (Corporate Identification
+    Number — public identifier from MCA)
+  - Buyer record must contain:
+    total_valid_claims_received (count)
+    claims_honored_within_deadline (count)
+    claims_disputed (count)
+    claims_timed_out (count)
+    average_days_to_resolution (rolling 12-month)
+    honor_rate = claims_honored / total_valid_claims (percentage)
+    honor_rate_trend (improving / stable / deteriorating vs prior 6 months)
+    last_claim_date
+
+FR-4.2 Buyer PVC Honor Index Display
+  - Suppliers must be able to search for a buyer's CIN or company name before
+    signing a new contract
+  - Minimum threshold for display: buyer must have ≥ 3 claims filed against them
+    (to prevent single-supplier bias) — until threshold, display "Insufficient
+    data" with claim count shown
+  - All buyer data displayed is anonymized at the supplier level: buyers can
+    see their own data, but individual supplier identities are never disclosed
+  - Honor index must be displayed with: honor rate %, claim count, avg resolution
+    days, trend indicator
+
+FR-4.3 Buyer Notification of Index
+  - When a buyer's honor rate drops below 70%, system sends a notification to
+    their registered procurement email (if on platform): "Your PVC Honor Index
+    has fallen to X%. This metric is visible to suppliers evaluating contracts
+    with your organization."
+  - This creates reputational pressure without any punitive mechanism
+
+7.5 SUPPLIER DASHBOARD
+
+FR-5.1 Home Screen
+  - At-a-glance summary:
+    Total active contracts (count)
+    Total accumulated unclaimed entitlement across all contracts (₹)
+    Active breaches (count, linked to contracts in CLAIM_NOW state)
+    Claims filed this month (count)
+    Claims settled (amount ₹)
+  - Each metric must link to the relevant detailed view
+
+FR-5.2 Contract Detail View
+  - Per contract:
+    Commodity price chart (live, 90-day history, threshold overlaid)
+    LNN forecast chart (30/60/90 day, confidence band)
+    Clause fairness score (from Stage 1)
+    Current breach status
+    Accumulated entitlement counter (updates every 5 minutes)
+    Claim window recommendation with reasoning
+    Notice period countdown
+    Claim history for this contract
+
+FR-5.3 Claim History View
+  - List of all claims: filed date, amount, buyer, status, settlement date
+  - Export to CSV for accounting purposes
+  - Filter by status, date range, buyer
+
+FR-5.4 Buyer Accountability View
+  - Searchable directory of buyer honor indices
+  - Supplier's own buyers highlighted at the top
+
+7.6 NOTIFICATIONS & ALERTS
+
+FR-6.1 Push Notifications (PWA)
+  - Breach detected: "Your [Commodity] clause with [Buyer] has breached the
+    threshold. Accumulated entitlement: ₹[X]."
+  - Claim window opens: "Best time to file your claim with [Buyer] — 73%
+    probability prices stay elevated."
+  - Notice period warning (at 3 days remaining): "Warning: Your claim window
+    for [Buyer] expires in 3 days."
+  - Claim delivered: "Your claim of ₹[X] has been delivered to [Buyer]."
+  - Settlement received: "₹[X] received from [Buyer]. Claim closed."
+
+FR-6.2 WhatsApp Notifications
+  - Same content as push notifications for all critical events
+  - WhatsApp is primary for suppliers in Tier 2/3 cities (higher reliability)
+
+────────────────────────────────────────────────────────────────────────────────
+8. NON-FUNCTIONAL REQUIREMENTS
+────────────────────────────────────────────────────────────────────────────────
+
+Performance
+  - Contract extraction + scoring: < 45 seconds end-to-end (95th percentile)
+  - Commodity price threshold evaluation: < 2 seconds after each price tick
+  - LNN inference per commodity: < 500ms
+  - Dashboard data refresh: real-time via Supabase Realtime subscriptions
+  - Claim PDF generation: < 15 seconds
+  - Voice call initiation: < 30 seconds after CLAIM_NOW recommendation
+
+Reliability
+  - Commodity monitoring uptime: 99.5% during MCX market hours
+  - Primary/fallback data source failover: automatic, < 60 seconds
+  - Celery task retry on failure: 3 attempts with exponential backoff
+
+Scalability
+  - v1.0 target: 50 concurrent active contracts
+  - Architecture must support horizontal scaling of threshold evaluation workers
+  - TimescaleDB partitioning must support 5 years of price tick data
+
+Security
+  - All contract PDFs encrypted at rest (AES-256, Supabase storage)
+  - All API traffic over HTTPS/TLS 1.3
+  - Supplier authentication via Supabase Auth (email/OTP)
+  - Claude API calls must never include supplier PII in the prompt — contracts
+    must be anonymized (supplier name and buyer name replaced with [PARTY A]
+    and [PARTY B]) before sending to Claude API
+  - Stitch bank tokens stored in encrypted vault, never in primary database
+  - Voice call recordings must not be stored beyond 24 hours (privacy)
+
+Accessibility
+  - PWA must be mobile-first (primary users are factory owners on Android)
+  - All critical actions must be completable without a keyboard
+  - Voice is the primary interaction modality for claim filing — the app
+    must not require visual confirmation for voice-authorized actions
+
+────────────────────────────────────────────────────────────────────────────────
+9. SYSTEM ARCHITECTURE
+────────────────────────────────────────────────────────────────────────────────
+
+9.1 Service Architecture
+
+ProcureLink is a microservices application with four primary service clusters:
+
+  CONTRACT INTELLIGENCE SERVICE
+    Handles: document upload, parsing, Claude API extraction, scoring,
+    negotiation brief generation, contract registration
+    Runtime: Python 3.11, FastAPI, Celery workers
+    Storage: Supabase Storage (PDFs), Supabase PostgreSQL (structured data)
+
+  COMMODITY MONITORING SERVICE
+    Handles: NexusX WebSocket ingestion, Kafka consumption, TimescaleDB storage,
+    threshold evaluation, LNN inference, breach event generation
+    Runtime: Python 3.11, Kafka consumer, ONNX Runtime for LNN inference
+    Storage: TimescaleDB (price history), Redis (latest prices cache)
+
+  CLAIM FILING SERVICE
+    Handles: claim PDF generation, ElevenLabs call orchestration, Twilio routing,
+    SendGrid delivery, WhatsApp delivery, buyer response tracking
+    Runtime: Python 3.11, Celery workers, WeasyPrint, Matplotlib
+    Storage: Supabase Storage (claim PDFs), PostgreSQL (claim records)
+
+  ACCOUNTABILITY SERVICE
+    Handles: claim outcome aggregation, buyer record updates, honor index
+    calculation, buyer notifications
+    Runtime: Python 3.11, scheduled Celery tasks
+
+  SHARED INFRASTRUCTURE
+    API Gateway: FastAPI (async) with JWT authentication
+    Message Queue: Celery + Redis (task queuing and scheduling)
+    Cache: Redis (commodity prices, LNN forecast cache, session state)
+    Database: Supabase PostgreSQL (primary relational store)
+    Time-series: TimescaleDB extension on Supabase
+    File Storage: Supabase Storage (contracts, claim PDFs)
+    Auth: Supabase Auth (email + OTP)
+    Frontend: React 18 + TypeScript, Tailwind CSS, Recharts, deployed on Vercel
+
+9.2 Complete Tech Stack
+
+  Backend:
+    Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.0
+    Celery 5.x with Redis broker
+    Supabase-py client
+
+  Document Processing:
+    PyMuPDF (fitz), pdfplumber, pytesseract + Tesseract 5
+    python-docx (for DOCX input)
+    WeasyPrint (claim PDF generation)
+    Matplotlib (chart generation)
+
+  NLP / AI:
+    Claude API (claude-sonnet-4-6) via anthropic-python SDK
+    LangChain for prompt chain orchestration
+    Custom regex + semantic similarity for clause template matching
+
+  ML / LNN:
+    ncps (Neural Circuit Policies) library
+    PyTorch 2.x
+    ONNX Runtime (inference)
+    scikit-learn (data preprocessing, scaling)
+
+  Infrastructure:
+    NexusX (commodity WebSocket streams, Kafka, LNN compute)
+    Apache Kafka (price tick event streaming)
+    TimescaleDB (time-series storage)
+    Redis Cloud (caching, task queue)
+    Supabase (PostgreSQL, Auth, Storage, Realtime)
+    Vercel (frontend)
+    GitHub Actions (CI/CD)
+
+  Integrations:
+    ElevenLabs Conversational AI API + Multilingual v2 TTS
+    Twilio (telephony, call routing)
+    Stitch Financial Data API (bank connectivity)
+    SendGrid (email delivery)
+    Meta WhatsApp Business API
+    Aadhaar eSign API (digital signatures)
+    MCX official data API, stooq, quandl (commodity data)
+
+  Frontend:
+    React 18, TypeScript, Tailwind CSS
+    Recharts (commodity price charts, LNN forecast visualization)
+    React Query (server state management)
+    Supabase Realtime client (live dashboard updates)
+    Progressive Web App (mobile-first, service worker)
+
+────────────────────────────────────────────────────────────────────────────────
+10. DATA MODELS
+────────────────────────────────────────────────────────────────────────────────
+
+suppliers
+  id                  UUID PRIMARY KEY
+  gstin               VARCHAR(15) UNIQUE NOT NULL
+  company_name        VARCHAR(255) NOT NULL
+  owner_name          VARCHAR(255)
+  state               VARCHAR(50) NOT NULL
+  language_preference VARCHAR(20) DEFAULT 'hi'
+  mobile              VARCHAR(15) NOT NULL
+  email               VARCHAR(255) NOT NULL
+  stitch_account_id   VARCHAR(255)
+  stitch_token_ref    VARCHAR(255) (reference to encrypted vault)
+  created_at          TIMESTAMPTZ DEFAULT NOW()
+
+contracts
+  id                  UUID PRIMARY KEY
+  supplier_id         UUID REFERENCES suppliers(id)
+  buyer_company_name  VARCHAR(255) NOT NULL
+  buyer_cin           VARCHAR(21)
+  buyer_contact_email VARCHAR(255)
+  buyer_contact_phone VARCHAR(15)
+  raw_pdf_path        VARCHAR(512) (Supabase Storage path)
+  is_signed           BOOLEAN DEFAULT FALSE
+  pvc_clause_present  BOOLEAN
+  pvc_clause_type     VARCHAR(20) (template A-F)
+  pvc_formula_json    JSONB (complete formula parameters)
+  commodity_index     VARCHAR(50)
+  baseline_price      NUMERIC(12,4)
+  threshold_pct       NUMERIC(8,4)
+  adjustment_formula  TEXT
+  adjustment_frequency VARCHAR(20)
+  cap_pct             NUMERIC(8,4)
+  notice_period_days  INTEGER
+  dispute_mechanism   VARCHAR(50)
+  fairness_score      NUMERIC(5,2)
+  fairness_breakdown  JSONB
+  effective_date      DATE
+  expiry_date         DATE
+  monitoring_active   BOOLEAN DEFAULT FALSE
+  extraction_confidence NUMERIC(5,4)
+  created_at          TIMESTAMPTZ DEFAULT NOW()
+
+commodity_prices (TimescaleDB hypertable)
+  id                  BIGSERIAL
+  commodity           VARCHAR(50) NOT NULL
+  exchange            VARCHAR(10) NOT NULL
+  instrument          VARCHAR(100)
+  price               NUMERIC(14,4) NOT NULL
+  currency            VARCHAR(5) DEFAULT 'INR'
+  timestamp           TIMESTAMPTZ NOT NULL
+  source              VARCHAR(50)
+  PRIMARY KEY (id, timestamp)
+  Partition by: WEEK
+
+lnn_forecasts
+  id                  UUID PRIMARY KEY
+  commodity           VARCHAR(50) NOT NULL
+  forecast_date       DATE NOT NULL
+  horizon_30d_price   NUMERIC(14,4)
+  horizon_30d_lower   NUMERIC(14,4)
+  horizon_30d_upper   NUMERIC(14,4)
+  horizon_60d_price   NUMERIC(14,4)
+  horizon_60d_lower   NUMERIC(14,4)
+  horizon_60d_upper   NUMERIC(14,4)
+  horizon_90d_price   NUMERIC(14,4)
+  horizon_90d_lower   NUMERIC(14,4)
+  horizon_90d_upper   NUMERIC(14,4)
+  sustained_breach_prob_30d NUMERIC(5,4)
+  model_version       VARCHAR(50)
+  created_at          TIMESTAMPTZ DEFAULT NOW()
+
+breach_events
+  id                  UUID PRIMARY KEY
+  contract_id         UUID REFERENCES contracts(id)
+  commodity           VARCHAR(50)
+  breach_start_date   DATE NOT NULL
+  breach_end_date     DATE
+  baseline_price      NUMERIC(14,4)
+  threshold_price     NUMERIC(14,4)
+  peak_price          NUMERIC(14,4)
+  accumulated_entitlement_inr NUMERIC(14,2)
+  claim_window_recommendation VARCHAR(20)
+  lnn_sustained_prob  NUMERIC(5,4)
+  notice_deadline     DATE
+  status              VARCHAR(20) DEFAULT 'ACTIVE'
+  last_evaluated_at   TIMESTAMPTZ
+
+claims
+  id                  UUID PRIMARY KEY
+  breach_event_id     UUID REFERENCES breach_events(id)
+  contract_id         UUID REFERENCES contracts(id)
+  supplier_id         UUID REFERENCES suppliers(id)
+  buyer_cin           VARCHAR(21)
+  claim_amount_per_unit NUMERIC(12,4)
+  total_claim_amount  NUMERIC(14,2)
+  units_reference_period INTEGER
+  notice_pdf_path     VARCHAR(512)
+  appendix_pdf_path   VARCHAR(512)
+  activation_method   VARCHAR(20) (VOICE / DASHBOARD / AUTO)
+  filed_at            TIMESTAMPTZ
+  email_delivery_at   TIMESTAMPTZ
+  whatsapp_delivery_at TIMESTAMPTZ
+  buyer_response_deadline DATE
+  buyer_response      VARCHAR(20) (ACCEPTED/DISPUTED/PARTIAL/NULL)
+  buyer_response_date TIMESTAMPTZ
+  settlement_amount   NUMERIC(14,2)
+  settlement_date     TIMESTAMPTZ
+  resolution_status   VARCHAR(20) DEFAULT 'PENDING'
+  created_at          TIMESTAMPTZ DEFAULT NOW()
+
+buyer_accountability
+  id                  UUID PRIMARY KEY
+  buyer_cin           VARCHAR(21) UNIQUE NOT NULL
+  buyer_name          VARCHAR(255)
+  total_claims        INTEGER DEFAULT 0
+  claims_honored      INTEGER DEFAULT 0
+  claims_disputed     INTEGER DEFAULT 0
+  claims_timed_out    INTEGER DEFAULT 0
+  avg_resolution_days NUMERIC(6,2)
+  honor_rate          NUMERIC(5,4)
+  honor_rate_trend    VARCHAR(20)
+  last_claim_date     DATE
+  last_updated        TIMESTAMPTZ
+
+voice_interactions
+  id                  UUID PRIMARY KEY
+  supplier_id         UUID REFERENCES suppliers(id)
+  claim_breach_id     UUID
+  call_sid            VARCHAR(100)
+  language            VARCHAR(20)
+  initiated_at        TIMESTAMPTZ
+  duration_seconds    INTEGER
+  raw_transcript      TEXT (deleted after 24 hours)
+  supplier_response   VARCHAR(50)
+  intent_recognized   VARCHAR(30)
+  action_taken        VARCHAR(30)
+  status              VARCHAR(20)
+
+────────────────────────────────────────────────────────────────────────────────
+11. API CONTRACTS (Key Endpoints)
+────────────────────────────────────────────────────────────────────────────────
+
+POST /api/v1/contracts/upload
+  Auth: Bearer token
+  Body: multipart/form-data { file: PDF/DOCX, contract_type: draft|signed }
+  Response: { contract_id, status: processing, estimated_seconds: 30 }
+  Async: result delivered via Supabase Realtime on contracts channel
+
+GET /api/v1/contracts/{contract_id}/analysis
+  Auth: Bearer token
+  Response: { fairness_score, breakdown, pvc_type, extracted_params,
+              negotiation_brief_url, risks[] }
+
+GET /api/v1/monitoring/{contract_id}/live
+  Auth: Bearer token
+  Response: { current_price, threshold_price, breach_active, days_breached,
+              accumulated_entitlement_inr, claim_window_recommendation,
+              lnn_forecast: { p30, p60, p90, confidence_bands },
+              notice_days_remaining }
+
+POST /api/v1/claims/initiate
+  Auth: Bearer token
+  Body: { breach_event_id, activation_method: DASHBOARD }
+  Response: { claim_id, status: generating }
+  Async: document generation via Celery, result via Realtime
+
+POST /api/v1/voice/call-back
+  Auth: Twilio webhook signature
+  Body: Twilio call status payload
+  Internal: updates voice_interactions record
+
+GET /api/v1/buyers/{cin}/accountability
+  Auth: Bearer token
+  Response: { honor_rate, claim_count, avg_resolution_days, trend,
+              data_sufficient: bool }
+
+POST /api/v1/claims/{claim_id}/buyer-response
+  Auth: Bearer token
+  Body: { response: ACCEPTED|DISPUTED|PARTIAL, amount_accepted?, response_date }
+  Triggers: settlement monitoring (ACCEPTED) or dispute flow (DISPUTED)
+
+────────────────────────────────────────────────────────────────────────────────
+12. INTEGRATION SPECIFICATIONS
+────────────────────────────────────────────────────────────────────────────────
+
+12.1 ElevenLabs Integration
+  - SDK: ElevenLabs Python client
+  - Model: Multilingual v2 (TTS), Whisper via ElevenLabs (STT)
+  - Agent type: Conversational AI with defined intent schema:
+    Intents: CONFIRM_FILING, SEND_DOCUMENT_ONLY, DEFER_24H, UNCLEAR
+  - Intent fallback: if response not recognized in 3 attempts → DEFER_24H
+  - Call routing: ElevenLabs → Twilio programmable voice → supplier mobile
+  - Voice personas: "Priya" (Hindi/Marathi), "Kavitha" (Tamil), "Alex" (English)
+  - All voice personas must use a warm, professional tone — not robotic
+
+12.2 Stitch Integration
+  - Authentication: OAuth 2.0 flow during supplier onboarding
+  - Supplier authorizes bank account read access during registration
+  - Stitch webhooks configured for: transactions, balance updates
+  - Settlement detection: filter transactions by buyer bank IFSC range +
+    amount proximity to claim amount (± 5%)
+  - Stitch token refresh handled automatically via Celery task
+
+12.3 NexusX Integration
+  - WebSocket connection to NexusX commodity stream endpoint
+  - Kafka consumer group: procurelink-commodity-consumers
+  - Topics: mcx-steel, mcx-cotton, mcx-crude, mcx-aluminum, mcx-copper,
+            mcx-rubber, lme-copper, lme-aluminum
+  - Message format: { commodity, instrument, price, timestamp, source }
+  - Dead letter queue for failed processing
+
+12.4 Claude API Integration
+  - Model: claude-sonnet-4-6
+  - Max tokens: 2048 per extraction call
+  - Prompt chain structure:
+    Call 1 (Extract): "You are a contract clause extractor. Given this contract
+    text [ANONYMIZED_TEXT], identify and extract the Price Variation Clause.
+    Return ONLY valid JSON conforming to this schema: [SCHEMA]. If no PVC
+    clause exists, return {clause_type: 'F', ...nulls}."
+    Call 2 (Validate): "Given this extracted PVC clause JSON [JSON], validate
+    each field for logical consistency. Flag any field with confidence < 0.7.
+    Return the same JSON with a confidence field added to each parameter."
+    Call 3 (Generate Brief): "Given this PVC clause analysis [ANALYSIS],
+    generate negotiation recommendations for dimensions scoring ≤ 3.
+    For each dimension, provide: explanation (2 sentences max), redline text
+    (actual clause language), and market reference. Return JSON array."
+  - PII sanitization: all supplier and buyer names, addresses, and GSTINs must
+    be replaced with [PARTY_A] and [PARTY_B] before sending to Claude API
+  - Claude response must be parsed with error handling; JSON parse failures
+    trigger re-extraction with a more constrained prompt
+
+────────────────────────────────────────────────────────────────────────────────
+13. LNN MODEL SPECIFICATION (DETAILED)
+────────────────────────────────────────────────────────────────────────────────
+
+13.1 Why LNN for This Problem
+
+Commodity price series are non-stationary with regime-dependent dynamics. A
+geopolitical steel supply shock produces price dynamics structurally different
+from a post-monsoon cotton demand spike. Standard LSTMs and GRUs implicitly
+assume stationarity in their learned dynamics — when the regime shifts, they
+degrade until retrained. Transformers require large training sets and don't
+adapt at inference time.
+
+Liquid Neural Networks (Hasani et al., 2022, MIT) use ordinary differential
+equations to define neuron dynamics. The "liquid" property means the time
+constants of the network adapt continuously based on input, allowing the model
+to naturally handle regime shifts without retraining. This is architecturally
+honest — it matches the actual statistical properties of commodity prices.
+
+13.2 Training Procedure
+
+  Data: MCX historical prices, Jan 2019 — Dec 2024 (5 years)
+  Train/val/test split: 70/15/15, split chronologically (no leakage)
+  Normalization: MinMaxScaler per feature, scaler saved for inference
+  Sequence length: 60 days lookback
+  Prediction horizon: 30, 60, 90 days (three-head output)
+  Loss function: Quantile loss (α=0.1, 0.5, 0.9) for uncertainty quantification
+  Optimizer: Adam, lr=1e-3, weight decay=1e-4
+  Early stopping: patience=10 epochs on validation quantile loss
+  Hardware: CPU-trainable (training done pre-hackathon on local machine)
+
+13.3 Inference Pipeline
+
+  Input: latest 60-day window of normalized features per commodity
+  Output: (p10, p50, p90) price at 30, 60, 90 days
+  Sustained breach probability: P(p50_30d > threshold | current_price, contract)
+  Derived as: 1 if (p10_30d > threshold) else
+              0 if (p90_30d < threshold) else
+              (p50_30d - threshold) / (p90_30d - p10_30d) normalized
+  ONNX export: model.onnx per commodity (6 files total, ~2MB each)
+  Inference runtime: ONNX Runtime, CPU mode, < 200ms per model
+
+13.4 Model Accuracy Validation
+
+  Primary metric: MASE (Mean Absolute Scaled Error) vs naive seasonal baseline
+  Target: MASE < 1.2 on 30-day horizon (i.e., model beats naive forecast by 20%)
+  Secondary metric: Coverage rate of 80% confidence interval (target: > 75%)
+  Directional accuracy (up/down): target > 58% on 30-day horizon
+  Backtested on: FY22 steel shock (Feb-May 2022), FY23 cotton spike (Sep-Nov 22)
+  — both regime-shift events are in the test set
+
+────────────────────────────────────────────────────────────────────────────────
+14. SECURITY & PRIVACY REQUIREMENTS
+────────────────────────────────────────────────────────────────────────────────
+
+14.1 Contract Confidentiality (Critical)
+  - Contracts contain commercially sensitive pricing terms
+  - Supplier must be clearly informed that their contracts are stored encrypted
+  - AES-256 encryption at rest on Supabase Storage
+  - Contracts must never be shareable between suppliers
+  - Before sending to Claude API: all PII and company names must be replaced
+    with anonymized placeholders — this is a hard requirement, not optional
+  - Suppliers must have a one-click option to delete their contract data
+
+14.2 Voice Interaction Privacy
+  - Raw voice transcripts must be deleted within 24 hours
+  - Only the intent label and action taken are retained permanently
+  - Supplier must be informed at call start that the call is being transcribed
+    for claim processing purposes only
+
+14.3 Buyer Data
+  - Individual supplier claim data must never be disclosed to buyers
+  - Buyer accountability index shows only aggregated, anonymized statistics
+  - Buyers may request their own data (DPDP Act compliance)
+
+14.4 Authentication
+  - All endpoints require Bearer token (Supabase JWT)
+  - GSTIN verified during registration via GSTN sandbox API
+  - Aadhaar eSign only used with explicit opt-in and separate consent flow
+  - Rate limiting: 100 req/min per supplier on document upload endpoint
+
+────────────────────────────────────────────────────────────────────────────────
+15. METRICS & SUCCESS CRITERIA
+────────────────────────────────────────────────────────────────────────────────
+
+15.1 Hackathon Demo Success Criteria
+  - Contract upload → extraction complete in < 45 seconds (live demo)
+  - ElevenLabs voice call placed live to a phone in the room
+  - Claim PDF generated within 15 seconds of voice confirmation
+  - Dashboard shows live MCX steel price updating every 5 minutes
+  - LNN forecast chart rendered with confidence band
+  - Buyer accountability search returns results
+
+15.2 Platform Success Metrics (Post-Launch, 6 months)
+
+  Adoption:
+    Suppliers onboarded: target 500 in 6 months
+    Contracts registered for monitoring: target 1,200 (avg 2.4 per supplier)
+    % suppliers who file at least one claim: target > 40%
+
+  Financial Impact:
+    Total claimed entitlement facilitated: target ₹5 crore in 6 months
+    Average claim amount per supplier per claim: target ₹1.5-3 lakh
+    Claim settlement rate (buyer honors within deadline): target > 65%
+
+  Product Performance:
+    Contract extraction accuracy (PVC clause detected correctly): target > 85%
+    False positive rate (breach flagged incorrectly): target < 3%
+    LNN 30-day directional accuracy: target > 58%
+    Voice call answer rate: target > 60% (on first attempt)
+    Voice claim conversion rate (call received → claim filed): target > 45%
+
+  Buyer Accountability:
+    Buyers with honor rate data: target 50 unique buyers by month 6
+    Average buyer honor rate across platform: tracked (no target, monitoring only)
+
+────────────────────────────────────────────────────────────────────────────────
+16. RISKS & MITIGATIONS
+────────────────────────────────────────────────────────────────────────────────
+
+RISK 1: Contract format diversity breaks NLP extraction
+  Likelihood: Medium. Indian commercial contracts are diverse in format and
+  language (many mix English and Hindi).
+  Impact: High. Core product fails without extraction.
+  Mitigation: Scope explicitly to 6 PVC formula templates. Provide a confidence
+  score on every extraction. For low-confidence extractions (< 0.7), present the
+  supplier with the extracted text and ask for confirmation before activation.
+  Escalation path: human review queue for sub-threshold extractions.
+
+RISK 2: Buyer retaliation against suppliers who file claims
+  Likelihood: Medium in the short term, declining as platform scales.
+  Impact: High for individual suppliers.
+  Mitigation: Claim documents carry no ProcureLink branding by default. The
+  claim appears to come directly from the supplier. Platform-level accountability
+  index creates diffuse reputational pressure rather than concentrated conflict.
+  Regulatory escalation path (MSME Samadhaan) exists for extreme cases.
+
+RISK 3: LNN forecast accuracy insufficient for claim timing decisions
+  Likelihood: Low for directional accuracy; higher for precise price levels.
+  Impact: Medium. Wrong timing recommendation costs supplier opportunity, not money.
+  Mitigation: Present LNN output as probability distribution with confidence
+  bands, not point predictions. Claim window threshold is conservative (70%
+  sustained breach probability). Final filing decision always remains with
+  the supplier — the system recommends, never mandates.
+
+RISK 4: MCX/LME API unreliability during critical breach windows
+  Likelihood: Low (MCX has high uptime).
+  Impact: High — a missed breach window means lost entitlement.
+  Mitigation: Three-tier fallback (NexusX primary → stooq → quandl). Operations
+  alert if primary source unavailable > 15 minutes. Daily close price as
+  backstop for overnight monitoring.
+
+RISK 5: Suppliers upload contracts with fraudulent PVC clauses hoping to
+  generate false claims against buyers
+  Likelihood: Low initially, may increase at scale.
+  Impact: High — platform credibility depends on claim legitimacy.
+  Mitigation: Claim generation requires both contract-extracted threshold AND
+  independently verified MCX/LME price data to confirm breach. Contract clause
+  and commodity data are never both supplier-provided — MCX data is from NexusX
+  feed, making spurious claims computationally impossible without real price
+  breach. Additionally, GSTIN verification during registration creates
+  accountable supplier identity.
+
+RISK 6: Aadhaar eSign API availability and compliance
+  Likelihood: Medium (Aadhaar API has periodic outages and regulatory changes).
+  Impact: Low — eSign is an enhancement, not a requirement.
+  Mitigation: eSign is optional for v1.0. Claim documents are legally admissible
+  as email-delivered documents even without digital signature in most Indian
+  commercial arbitration contexts.
+
+────────────────────────────────────────────────────────────────────────────────
+17. BUILD PLAN — 36-HOUR HACKATHON EXECUTION
+────────────────────────────────────────────────────────────────────────────────
+
+Hour 0-4: Infrastructure & Environment
+  - Supabase project: schema migration (all tables above)
+  - FastAPI skeleton with JWT auth middleware
+  - Redis Cloud + Celery configuration
+  - NexusX account: MCX steel WebSocket connection test
+  - ElevenLabs API key: test Hindi call to a phone
+  - Vercel project: React app deployed with placeholder UI
+
+Hour 4-10: Document Processing Pipeline
+  - PyMuPDF + pdfplumber extraction pipeline
+  - Tesseract OCR fallback with quality gate
+  - Claude API integration with PVC extraction prompt chain
+  - Pydantic validation of Claude JSON output
+  - Fairness scoring engine (all 5 dimensions)
+  - Contract registration to monitoring pipeline
+
+Hour 10-16: LNN + Monitoring Engine
+  - Deploy pre-trained LNN ONNX models to NexusX
+  - Kafka consumer for MCX steel price ticks (demo commodity)
+  - TimescaleDB price storage
+  - Threshold evaluation engine against active contracts
+  - Breach event creation and claim_window_recommendation logic
+  - Accumulated entitlement calculation
+
+Hour 16-22: Claim Generation + Voice
+  - WeasyPrint claim notice PDF template
+  - Matplotlib MCX price chart + LNN forecast chart generation
+  - Complete claim package PDF assembly
+  - ElevenLabs outbound call via Twilio (Hindi script)
+  - Intent recognition: "haan" → trigger claim_generation_task
+  - SendGrid email delivery with PDF attachment
+  - WhatsApp Business API delivery (secondary)
+
+Hour 22-28: Frontend Dashboard
+  - Contract upload UI with extraction status
+  - Live commodity price chart (Recharts, Supabase Realtime)
+  - LNN forecast visualization with confidence band
+  - Breach alert panel with claim window indicator
+  - Accumulated entitlement counter (live)
+  - Claim history view
+  - Buyer accountability search
+
+Hour 28-34: Integration Testing + Demo Polish
+  - Stitch bank connection for settlement reconciliation
+  - End-to-end demo flow: upload → extract → breach alert → voice call → claim
+  - Seed demo data: "Rajesh Industries" contract, MCX steel at breach level
+  - LNN forecast showing 71% sustained probability
+  - Preload claim history with one completed claim to show full lifecycle
+
+Hour 34-36: Pitch Preparation
+  - 10-slide deck finalized
+  - Demo script rehearsed (4-5 minute run)
+  - Q&A prep for anticipated judge questions (see PRD section 4.2)
+  - Backup demo video recorded (in case live demo fails)
+
+Critical Path: LNN inference → threshold evaluation → voice call initiation.
+If voice integration faces Twilio issues, fall back to dashboard-button-activated
+claim filing for the demo. Do not spend > 2 hours debugging telephony.
+
+────────────────────────────────────────────────────────────────────────────────
+18. POST-HACKATHON ROADMAP
+────────────────────────────────────────────────────────────────────────────────
+
+v1.1 (Month 1-2)
+  - Expand voice to Marathi, Telugu, Gujarati, Kannada (ElevenLabs Multilingual v2)
+  - Expand PVC template library from 6 to 12 templates
+  - Hindi-language dashboard UI
+  - MSME Samadhaan pre-filled application generator
+  - Arbitration demand letter generator
+  - Aadhaar eSign full integration
+
+v1.2 (Month 3-4)
+  - Buyer portal (read-only): buyers can see claims filed against them and
+    respond within the platform
+  - NBFC API: buyer accountability + commodity exposure signals for credit models
+  - LNN model expansion: 3 additional commodities (zinc, polyester, jute)
+  - WhatsApp Business chatbot for full claim management without opening app
+
+v1.3 (Month 5-6)
+  - Multi-buyer contract support
+  - TReDS platform integration (M1xchange, RXIL) for invoice submission post-claim
+  - Industry association data sharing (aggregated PVC breach statistics for
+    policy advocacy)
+  - Predictive pre-signing alerts: "Based on current commodity forecasts, a PVC
+    clause with quarterly adjustment is likely to be triggered within 45 days
+    of your contract start date — here's what that costs you"
+
+v2.0 (Month 7-12)
+  - Invoice amount validation: cross-check whether supplier's submitted invoices
+    reflect current entitlement (not just original contract price)
+  - Cross-border contracts: UAE and Bangladesh MSME markets (significant Indian
+    manufacturing export relationships)
+  - ProcureLink Verified badge: supplier-buyer contracts verified as fair by
+    ProcureLink's clause scoring system — displayed to financing platforms
+    as a trust signal for better discount rates
+
+────────────────────────────────────────────────────────────────────────────────
+19. OPEN QUESTIONS & DECISIONS
+────────────────────────────────────────────────────────────────────────────────
+
+OQ-1: Should ProcureLink charge a success fee per settled claim in addition to
+  SaaS subscription, or only subscription?
+  Consideration: Success fee aligns incentives but may deter suppliers from filing
+  large claims if they feel the platform takes a cut. Decision needed before
+  commercial launch.
+
+OQ-2: At what minimum supplier sample size does the buyer accountability index
+  become reliable enough to show to other suppliers?
+  Current threshold: 3 claims. May need to be raised to 5 or 10 to prevent
+  unfair characterization of buyers based on limited data.
+
+OQ-3: Should the negotiation brief generation use pre-built clause templates
+  or always use Claude API for generation?
+  Pre-built templates: faster, cheaper, more consistent
+  Claude API: can handle unusual clause language but adds latency and cost
+  Current plan: hybrid — template library for 6 PVC types, Claude API for
+  unusual clause text within a template
+
+OQ-4: Does the platform need to verify that a supplier's submitted baseline price
+  matches actual MCX price at contract effective date?
+  Risk: Supplier claims higher baseline to lower apparent threshold
+  Mitigation considered: auto-populate baseline from MCX historical data on
+  contract effective date rather than accepting supplier-stated baseline
+  Decision: implement auto-population from MCX historical data in v1.0
+
+OQ-5: What is the liability posture if an LNN-generated claim window
+  recommendation causes a supplier to miss a better filing opportunity?
+  Current plan: Terms of Service explicitly state recommendations are
+  informational only; final decision is always the supplier's. Legal review
+  needed before commercial launch.
+
+================================================================================
+END OF DOCUMENT
+ProcureLink PRD v1.0 | Team Hello Kitty | CSI-VITC ORIGINS 2026
+Total word count: ~5,800 words
+================================================================================
+
+────────────────────────────────────────────────────────────────────────────────
+20. STAGE 5 — AUTONOMOUS FULFILMENT INTELLIGENCE (AFI) AGENT
+    PRODUCT REQUIREMENTS
+────────────────────────────────────────────────────────────────────────────────
+
+20.1 Feature Overview
+
+Stage 5 adds the Autonomous Fulfilment Intelligence (AFI) Agent to ProcureLink —
+an autonomous decision-making layer that manages dynamic spare-parts fulfilment
+under multi-variable constraints. It addresses the hackathon problem statement
+directly: given a customer urgency signal, competing inventory sources, multiple
+suppliers with different lead times and prices, logistics options, and competing
+lower-priority orders, the AFI Agent determines the optimal fulfilment strategy,
+explains its reasoning, and either executes autonomously or escalates for human
+approval.
+
+Stage 5 is positioned as ProcureLink's buyer-side intelligence layer. Stages 1-4
+serve MSME suppliers (the supply side of a procurement relationship). Stage 5
+serves procurement teams and buyers (the demand side) — making ProcureLink a
+full-spectrum supply chain intelligence platform, not solely a supplier-protection
+tool.
+
+20.2 User Personas — Stage 5
+
+PRIMARY PERSONA: Anand — Procurement Manager at a Mid-Size Manufacturer
+
+  Profile: Manages procurement for a manufacturing plant. Handles 30-50 active
+  vendor relationships. Faces spare-parts emergencies 3-4 times per month where
+  a production line is at risk due to part unavailability. Currently resolves
+  these by calling 5-6 suppliers manually, comparing quotes on WhatsApp, and
+  making a gut-feel decision under time pressure. Has been burned before by
+  quoting a wrong delivery estimate to the plant manager.
+
+  Pain: "Jab emergency aati hai, main ek ghante mein 6 log ko call karta hun
+  aur phir bhi confident nahi hota ki best option choose kiya." (When an
+  emergency hits, I call 6 people in an hour and still am not confident I
+  picked the best option.)
+
+  Needs: An agent that evaluates all options faster and more rigorously than
+  manual calls, shows the full reasoning, and lets him approve in one tap.
+
+SECONDARY PERSONA: Shirin — Plant Production Head
+
+  Profile: Needs the line running. Does not care about procurement complexity —
+  only the answer: will we have the part in time? Needs real-time visibility
+  into fulfilment status once a plan is executing.
+
+  How AFI serves her: Execution status dashboard. ETA per fulfilment leg.
+  Instant notification when any leg is at risk of delay.
+
+20.3 Functional Requirements — Stage 5
+
+FR-20.1 Demand Intake
+  - Buyer must be able to submit a fulfilment request via dashboard form:
+    Part SKU (text field with autocomplete from part registry)
+    Part description (free text)
+    Quantity required (integer)
+    Urgency level: CRITICAL / HIGH / STANDARD / LOW (dropdown)
+    Urgency deadline (date-time picker or relative: e.g. "48 hours")
+    Budget cap (optional — if blank, no cap constraint applied)
+    Approved supplier list override (optional — filters supplier evaluation)
+    Geographic restriction (optional — e.g. "Mumbai metro only")
+  - System must begin evaluation within 10 seconds of submission
+  - Buyer must see a real-time progress indicator showing which sources
+    are being queried (animated: supplier A queried... warehouse checked...
+    logistics costed...)
+
+FR-20.2 Inventory Intelligence
+  - System must query all configured inventory sources:
+    Internal warehouses: quantity available, quantity reserved (with order ref
+    and priority level of the reserving order), location, earliest release
+    In-transit inventory: PO reference, supplier, expected arrival date, quantity
+  - For reserved inventory: system must evaluate reallocation viability
+    Reallocation blocked if: reserving order urgency ≥ new order urgency
+    Reallocation viable if: reserving order urgency < new order urgency AND
+    replenishment of reserving order is possible within its SLA
+  - System must generate a replenishment plan for any order displaced by
+    reallocation (what order will be placed to restore the displaced inventory)
+  - All reallocation decisions involving committed orders must be flagged for
+    human approval regardless of automation settings
+
+FR-20.3 Supplier Evaluation
+  - For each supplier in the approved vendor list for the requested SKU:
+    Current stock availability (API query or manually entered quote)
+    Quoted lead time (days)
+    Unit price (contract rate if on-platform contract exists; spot quote otherwise)
+    Reliability score (from supplier_reliability table)
+    LNN lead time confidence score (probability actual delivery ≤ quoted lead time)
+  - Suppliers not in the approved vendor list must not appear in the evaluation
+    unless the buyer explicitly enables "expand to unapproved suppliers" toggle
+  - Supplier queries must run in parallel, not sequentially
+
+FR-20.4 Logistics Reasoning
+  - For each viable supplier-to-destination pair, system must evaluate:
+    Standard freight: road/rail transit time and cost (Delhivery API)
+    Express freight: air/courier transit time and cost (BlueDart Express API)
+    Multi-leg routing if direct freight unavailable
+  - Logistics cost added to total landed cost per supplier option
+  - System must compute: total_landed_cost = (quantity × unit_price) + logistics_cost
+  - For CRITICAL urgency: system must present fastest option first even if
+    highest cost
+
+FR-20.5 Optimisation and Plan Generation
+  - System must evaluate all viable fulfilment combinations:
+    Single-source options (all quantity from one supplier or warehouse)
+    Two-way splits (any combination of two sources)
+    Three-way splits (any combination of three sources)
+    Warehouse reallocation + external order combinations
+  - Optimisation objective by urgency:
+    CRITICAL: minimise time to full delivery (cost secondary)
+    HIGH: minimise total premium over contract baseline subject to meeting deadline
+    STANDARD: minimise total landed cost, deadline soft constraint
+    LOW: minimise total landed cost, no urgency constraint
+  - System must generate one recommended plan and up to two alternative plans
+    (ranked by objective score)
+  - For each rejected path, system must record the rejection reason (lead time
+    breach, stock insufficient, budget exceeded, supplier not approved, etc.)
+  - Plan generation must complete within 60 seconds of demand submission
+
+FR-20.6 Explanation Engine
+  - Every recommended plan must include:
+    Summary: total quantity satisfied, total cost, maximum delivery date
+    Per-leg breakdown: source, quantity, unit price, logistics cost, expected delivery
+    Rejected paths: list of all evaluated options with explicit rejection reason
+    Trade-off statement: "This plan costs ₹X more than the contract baseline but
+    delivers 8 days faster than the next cheapest option."
+    Displaced order impact (if reallocation): "Order #4471 will be delayed by
+    approximately 10 days. Its replenishment order has been prepared for your
+    approval."
+  - Explanation must be rendered as: structured dashboard view AND plain-language
+    narrative (for WhatsApp/email approval request)
+
+FR-20.7 Human Approval Workflow
+  - The following decisions must always require human approval:
+    Any reallocation of inventory reserved for committed orders
+    Any single-leg cost premium > configured threshold (default ₹10,000)
+    Any alternative part substitution (different SKU)
+    Any plan involving > 2 suppliers (configurable)
+    Any CRITICAL urgency plan (always requires approval before execution)
+  - Approval request delivery:
+    Dashboard notification with full plan detail
+    WhatsApp message with plan summary + "Approve" / "Reject" / "See alternatives"
+    quick-reply buttons
+    Email with fulfilment plan PDF attachment
+  - On approval: system executes all legs autonomously
+  - On rejection: system presents next-best alternative plan for approval
+  - Approval timeout (configurable per urgency):
+    CRITICAL: if no response in 2 hours → autonomous execution + notification
+    HIGH: 6 hours → autonomous execution
+    STANDARD/LOW: 24 hours → notify and wait (no autonomous execution without
+    explicit setting)
+  - All approvals, rejections, and autonomous executions logged with timestamp
+
+FR-20.8 Plan Execution
+  - On approved plan:
+    PO documents generated for each supplier leg (same WeasyPrint pipeline as
+    Stage 3 claim notices)
+    Supplier notification sent via email + WhatsApp with PO attachment
+    Warehouse reallocation instructions sent to warehouse management contact
+    Logistics booking initiated via Delhivery/BlueDart API where integrated
+    Stitch payment trigger: advance payment or credit terms as per supplier
+    contract extracted in Stage 1
+  - Execution status tracked per leg: ORDERED / CONFIRMED / IN_TRANSIT / DELIVERED
+  - Buyer and plant manager notified at each status transition
+  - If any leg is at risk (LNN flags lead time reliability score drops post-order):
+    Immediate notification to buyer with risk assessment and contingency options
+
+FR-20.9 Exception Handling — Required Behaviours
+  - No urgency-satisfying path exists: system must present the fastest available
+    option with explicit statement that it does not meet urgency and request
+    human decision on override
+  - Partial fulfilment only: system must present partial plan + unsatisfied
+    quantity with options (accept partial / wait / substitute SKU)
+  - Preferred supplier stockout: system must trigger outbound query to supplier
+    (ElevenLabs voice or WhatsApp) AND simultaneously evaluate all alternative
+    paths without waiting for supplier response
+  - Alternative part available: system must surface from substitution matrix with
+    compatibility rating and require human approval before substituting
+  - Competing order conflict: system must rank competing orders by urgency then
+    customer tier then value then date; display ranking in approval request;
+    allow human to override ranking; log override
+
+FR-20.10 Supplier Reliability Tracking
+  - Every completed fulfilment leg must update supplier_reliability:
+    On-time: delivered ≤ quoted lead time → increment on_time_orders
+    Late: delivered > quoted lead time → update avg_lead_delta_days
+    Quality issue: buyer logs quality flag → increment quality_issue_orders
+  - Reliability score recomputed after each order update
+  - Reliability score displayed in supplier evaluation for future orders
+  - Suppliers with reliability_score < 0.70 must be flagged in evaluation
+    results with a warning (not blocked — buyer decides)
+
+────────────────────────────────────────────────────────────────────────────────
+21. UPDATED PRODUCT SCOPE — STAGE 5 IN/OUT
+────────────────────────────────────────────────────────────────────────────────
+
+IN SCOPE — v1.0 Stage 5
+
+  - Demand intake form with urgency classification
+  - Inventory source querying (warehouses via CSV/webhook, in-transit via PO log)
+  - Multi-supplier parallel evaluation with stock, lead time, and price
+  - Logistics cost integration (Delhivery API for standard, BlueDart for express)
+  - Two-way and three-way split fulfilment optimisation
+  - Warehouse reallocation evaluation with replenishment planning
+  - Explanation engine (dashboard + plain-language narrative)
+  - Human approval workflow via dashboard + WhatsApp + email
+  - Plan execution: PO generation, supplier notification, Stitch payment trigger
+  - Execution status tracking per leg
+  - Supplier reliability tracking and scoring
+  - LNN lead time reliability and spot price trajectory heads (inference only;
+    pre-trained weights for demo)
+  - Alternative part suggestion from substitution matrix (human approval required)
+  - Exception handling for all 5 exception classes defined in FR-20.9
+
+OUT OF SCOPE — v1.0 Stage 5
+
+  - ERP direct integration (CSV upload and webhook receiver only)
+  - Automated logistics booking without API (manual PO for non-integrated carriers)
+  - Real-time inventory sync with third-party WMS systems
+  - International procurement / cross-border freight
+  - Reverse logistics (returns, defective part claims)
+  - Automated quality inspection or goods receipt confirmation
+
+────────────────────────────────────────────────────────────────────────────────
+22. METRICS & SUCCESS CRITERIA — STAGE 5
+────────────────────────────────────────────────────────────────────────────────
+
+Demo Success Criteria (Hackathon)
+  - Demand request submitted → plan generated in < 60 seconds (live demo)
+  - Recommended split plan matches the canonical example scenario
+  - Approval request delivered to WhatsApp during demo
+  - On approval: PO generation and Stitch payment trigger visible in dashboard
+  - Rejection reasons displayed for each rejected path
+
+Platform Success Metrics (Post-Launch, 6 months)
+  - Fulfilment requests processed: target 200/month
+  - % CRITICAL orders resolved within urgency deadline: target > 90%
+  - Average cost premium over contract baseline for CRITICAL orders: < 8%
+  - Human approval rate (% plans approved without modification): target > 75%
+  - Supplier on-time rate improvement (reliability score improvement over 6 months
+    as AFI creates consistent, documented order history): target +5 percentage points
+  - Average time from demand submission to plan approval: target < 4 hours for HIGH,
+    < 1 hour for CRITICAL (including human approval time)
+
+────────────────────────────────────────────────────────────────────────────────
+23. RISKS & MITIGATIONS — STAGE 5
+────────────────────────────────────────────────────────────────────────────────
+
+RISK 1: Inventory data is stale (warehouse stock changes between query and execution)
+  Likelihood: High in real deployments.
+  Mitigation: Inventory queries include a "last updated" timestamp. System flags
+  inventory data older than 4 hours as stale and requires buyer confirmation before
+  including in plan. On plan execution, a re-confirmation query is sent before
+  physical reallocation is triggered.
+
+RISK 2: LNN lead time predictions are inaccurate for novel supply disruptions
+  Likelihood: Medium.
+  Mitigation: Lead time predictions presented as probability distributions with
+  explicit confidence intervals. For CRITICAL urgency, system adds a safety buffer
+  (1 day) to all quoted lead times before evaluating urgency constraint satisfaction.
+  System explicitly states when lead time confidence is low.
+
+RISK 3: Autonomous execution without approval causes unintended commitments
+  Likelihood: Low with correct timeout configuration.
+  Mitigation: Autonomous execution timeout is configurable per urgency level and
+  defaults to conservative values. All autonomous executions are logged, and a
+  post-execution notification is sent immediately. Cancellation window of 30 minutes
+  provided for autonomous executions (before supplier PO is transmitted).
+
+RISK 4: Alternative part substitution causes compatibility issues
+  Likelihood: Medium — substitution matrices are never 100% accurate.
+  Mitigation: Alternative parts always require human approval. Compatibility rating
+  from substitution matrix is displayed with source and confidence level. System
+  does not claim substitution is safe — it presents the data and routes the decision
+  to the human.
+
+────────────────────────────────────────────────────────────────────────────────
+24. BUILD PLAN ADDITION — STAGE 5 (36-HOUR HACKATHON)
+────────────────────────────────────────────────────────────────────────────────
+
+Stage 5 is developed in parallel to Stage 1-4 by a dedicated sub-team member
+during the same 36-hour window. Critical path dependency: the LNN models and
+Stitch integration from Stages 2 and 3 must be available before AFI execution
+can be demonstrated (Hours 16+).
+
+Hour 0-8: FIS scaffolding + inventory module
+  - fulfilment_requests, fulfilment_plans, fulfilment_legs, supplier_reliability
+    tables created in Supabase schema migration (runs in parallel with main schema)
+  - Demand intake API endpoint
+  - Mock inventory data: 3 warehouses, 2 in-transit POs, seeded for demo scenario
+  - Supplier evaluation module with parallel query simulation
+
+Hour 8-16: Optimisation engine + explanation generation
+  - Split fulfilment optimisation logic (2-way and 3-way splits, warehouse
+    reallocation with priority check)
+  - Rejection reason engine
+  - Explanation generator (structured JSON + plain-language narrative)
+  - Plan ranking and recommendation selection
+
+Hour 16-22: Approval workflow + execution triggers
+  - Human approval API endpoint
+  - WhatsApp Business API approval request (reuse CFS WhatsApp integration)
+  - PO document generation via WeasyPrint template
+  - Stitch payment trigger on approval
+  - Execution status tracker (per leg status update endpoint)
+
+Hour 22-28: Frontend — AFI dashboard screens
+  - Demand intake form
+  - Fulfilment paths comparison table
+  - Split plan visualisation
+  - Approval request UI
+  - Execution status view
+
+Hour 28-32: Demo seeding and integration test
+  - Seed canonical example: 20-unit bearing request, 4 paths, recommended split
+  - End-to-end test: intake → plan → WhatsApp approval → PO generation
+  - Demo script integration with Stages 1-4 flow
+
+================================================================================
+END OF STAGE 5 ADDITION — PROCURELINK PRD v1.0
+================================================================================

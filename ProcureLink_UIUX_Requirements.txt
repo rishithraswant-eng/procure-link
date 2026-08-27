@@ -1,0 +1,838 @@
+================================================================================
+  PROCURELINK — UI/UX REQUIREMENTS DOCUMENT v1.0
+  Autonomous Contract Intelligence Platform for MSME Suppliers
+  Hackathon: CSI-VITC ORIGINS 2026 | Team Hello Kitty
+================================================================================
+
+────────────────────────────────────────────────────────────────────────────────
+1. DESIGN PRINCIPLES
+────────────────────────────────────────────────────────────────────────────────
+
+P1  FACTORY-FLOOR FIRST
+    Primary user (Rajesh) is on a noisy factory floor using an Android phone
+    with one hand. Every critical action must be reachable in ≤ 3 taps from
+    home. No hover states as primary interaction. Touch targets ≥ 48×48px.
+
+P2  NUMBERS BEFORE JARGON
+    Lead with money (₹49,700 entitlement) before legal language
+    (Price Variation Clause Template B). MSME owners respond to rupees, not
+    contract terminology.
+
+P3  STATUS IS ALWAYS VISIBLE
+    Breach status, claim window, and notice countdown must be visible without
+    scrolling on any screen where they are relevant. No buried alerts.
+
+P4  ONE CLEAR NEXT ACTION
+    Every screen must have exactly one primary CTA. Never present two
+    equal-weight buttons. If the system recommends CLAIM NOW, that button
+    dominates the screen.
+
+P5  TRUST THROUGH TRANSPARENCY
+    Show calculation steps. Show data sources. Show timestamps. MSME owners
+    won't trust a black-box number — they need to see how ₹49,700 was arrived
+    at before authorizing a claim against their biggest customer.
+
+P6  PROGRESSIVE DISCLOSURE
+    Surface the critical number first. Details behind a tap. Full audit trail
+    behind another tap. Don't force the user to read everything to act.
+
+P7  LANGUAGE FOLLOWS STATE
+    UI language defaults to supplier's language_preference (hi/ta/en). All
+    critical strings (breach alerts, CTAs, claim amounts) must be available
+    in Hindi, Tamil, and English for v1.0.
+
+────────────────────────────────────────────────────────────────────────────────
+2. PLATFORM & VIEWPORT
+────────────────────────────────────────────────────────────────────────────────
+
+  Delivery         : Progressive Web App (PWA), installable on Android home screen
+  Primary viewport : 360–414px wide (Android mid-range)
+  Secondary        : 768px+ (tablet, desktop — same codebase, responsive)
+  Framework        : React 18 + TypeScript + Tailwind CSS
+  Charts           : Recharts
+  Data sync        : Supabase Realtime subscriptions (live dashboard)
+  Offline support  : Service Worker caches last-known dashboard state
+  Font             : Noto Sans (covers Devanagari + Tamil + Latin in one family)
+  Icon set         : Lucide React
+  Color mode       : Light only for v1.0 (dark mode v1.1)
+
+────────────────────────────────────────────────────────────────────────────────
+3. COLOR SYSTEM
+────────────────────────────────────────────────────────────────────────────────
+
+  Primary Blue      #1A56DB   — Brand, primary CTAs
+  Success Green     #057A55   — Settled claims, safe status
+  Warning Amber     #B45309   — MONITOR state, approaching notice deadline
+  Danger Red        #C81E1E   — CLAIM NOW, breach active, notice expiring
+  Neutral-900       #111928   — Primary text
+  Neutral-600       #4B5563   — Secondary text
+  Neutral-100       #F3F4F6   — Card backgrounds
+  Surface White     #FFFFFF   — Page background
+  Threshold Line    #F05252   — Horizontal reference on commodity charts
+  Forecast Band     #93C5FD   — LNN confidence band fill (10% opacity)
+
+  Semantic tokens:
+    --color-breach-active   : Danger Red    (status pill, card border)
+    --color-breach-monitor  : Warning Amber
+    --color-breach-hold     : Neutral-600
+    --color-claim-now       : Danger Red
+    --color-settled         : Success Green
+    --color-entitlement-inr : Primary Blue  (live counter)
+
+────────────────────────────────────────────────────────────────────────────────
+4. TYPOGRAPHY SCALE
+────────────────────────────────────────────────────────────────────────────────
+
+  Display (entitlement counter)   : 36px / 700 / tight
+  H1 (page title)                 : 24px / 700
+  H2 (section title)              : 18px / 600
+  H3 (card title)                 : 16px / 600
+  Body                            : 14px / 400 / leading-relaxed
+  Caption / label                 : 12px / 500 / uppercase tracking
+  Mono (prices, amounts)          : 14px / 600 / tabular-nums (prevent jitter)
+
+────────────────────────────────────────────────────────────────────────────────
+5. COMPONENT LIBRARY (shared)
+────────────────────────────────────────────────────────────────────────────────
+
+5.1  StatusPill
+     Props: status (CLAIM_NOW | MONITOR | HOLD | SETTLED | PENDING | EXPIRED)
+     Renders: colored dot + text label
+     Colors: map to semantic tokens above
+     Size: inline, 12px caps text
+
+5.2  EntitlementCounter
+     Displays accumulated ₹ entitlement for a contract
+     Updates every 5 min via Supabase Realtime
+     Animation: count-up animation on value change (300ms ease)
+     Zero state: grey "₹0" with subtext "No active breach"
+     Active state: Primary Blue, large display weight
+
+5.3  CommoditySparkline
+     Mini 60-day price chart in card header (64px tall)
+     Threshold line overlaid in Danger Red
+     No axes — decorative signal only; tap opens full chart
+
+5.4  NoticeCountdown
+     Props: days_remaining (integer)
+     Renders: "⏱ 8 days left to file"
+     Color: Green ≥15d | Amber 7–14d | Red <7d | Red + pulsing <3d
+     Zero/expired: "Notice period expired" in red
+
+5.5  ClaimWindowBadge
+     CLAIM NOW  — red filled badge, bold
+     MONITOR    — amber outline badge
+     HOLD       — grey outline badge
+     Tapping opens recommendation detail sheet
+
+5.6  ProgressStepper (claim lifecycle)
+     Steps: Filed → Delivered → Buyer Responded → Settled
+     Horizontal on desktop, collapsed vertical on mobile
+
+5.7  ConfidenceBandChart (Recharts wrapper)
+     Renders: actual price line (90d history) + threshold line + LNN forecast
+     Forecast portion: dashed line with filled area between p10 and p90
+     Annotations: breach start marker (vertical), threshold label
+
+5.8  FairnessScoreRing
+     Props: score (number 0–25)
+     Renders: circular progress ring, score in center, risk label below
+     Colors: <10 red | 10–16 amber | 17–22 blue | >22 green
+
+5.9  DocumentCard
+     Props: title, type (CLAIM_NOTICE | APPENDIX | BRIEF), generated_at, url
+     Renders: file icon + name + date + Download button
+
+5.10 ToastNotification
+     Position: top-center, mobile safe-area aware
+     Duration: 4s for info, 8s for action-required, persistent for errors
+     Types: success (green) | warning (amber) | error (red) | info (blue)
+
+────────────────────────────────────────────────────────────────────────────────
+6. NAVIGATION STRUCTURE
+────────────────────────────────────────────────────────────────────────────────
+
+  Bottom Tab Bar (mobile) / Left Sidebar (≥768px):
+  ┌─────────────────────────────────────────────────────────┐
+  │  🏠 Home    📄 Contracts    🔔 Claims    🏢 Buyers    👤 Profile  │
+  └─────────────────────────────────────────────────────────┘
+
+  Tab badge: red dot on Claims tab when any claim is CLAIM_NOW or unread alert
+
+  Route map:
+    /                         → Home (Dashboard)
+    /contracts                → Contract List
+    /contracts/upload         → Upload Flow
+    /contracts/:id            → Contract Detail
+    /contracts/:id/analysis   → Clause Analysis
+    /claims                   → Claim History
+    /claims/:id               → Claim Detail
+    /buyers                   → Buyer Accountability Search
+    /buyers/:cin              → Buyer Honor Index
+    /profile                  → Settings, bank connection, language
+
+────────────────────────────────────────────────────────────────────────────────
+7. SCREEN SPECIFICATIONS
+────────────────────────────────────────────────────────────────────────────────
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.1  ONBOARDING FLOW  (first-time user, 4 screens)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Screen OB-1: Language Select
+  Layout     : Centered, full-screen with brand logo top
+  Content    : "भाषा चुनें / Choose your language"
+               3 large tap targets: हिंदी | தமிழ் | English
+               Each 80px tall, full-width rounded card
+  Action     : Tap → sets language_preference, proceeds to OB-2
+  Note       : This is the ONLY screen shown before auth
+
+Screen OB-2: Phone OTP Auth
+  Layout     : Form, centered card
+  Fields     : Mobile number input (auto-formats as +91 XXXXX XXXXX)
+               OTP 6-digit input (auto-submits on last digit)
+  States     : Idle | Sending OTP | OTP Sent | Verifying | Error
+  Error      : Inline below field, not modal
+  CTA        : "Get OTP" → "Verify"
+
+Screen OB-3: Company Registration
+  Layout     : Single-column form, scrollable
+  Fields     :
+    Company Name*         (text)
+    GSTIN*                (text, validated format on blur)
+    Owner Name*           (text)
+    State*                (searchable dropdown — 28 states + UTs)
+    Email*                (text, validated)
+    WhatsApp number       (text, pre-filled from mobile)
+  Inline validation: GSTIN format check on blur; GSTN API verify on submit
+  CTA        : "Register Company" — disabled until all required fields valid
+  Progress   : Step 3 of 4 indicator at top
+
+Screen OB-4: Bank Connection (Stitch)
+  Layout     : Centered, informational
+  Content    :
+    Heading: "Connect your bank account"
+    Subtext: "We'll automatically detect when your claims are settled"
+    Icon: bank/shield graphic
+    3 trust bullets (small): Stitch bank-grade security | Read-only access | Disconnect anytime
+  CTAs:
+    Primary: "Connect Bank" → opens Stitch OAuth in webview
+    Secondary: "Skip for now" (grey text link)
+  Post-connect: green checkmark + bank name + "Connected" label
+  CTA after connect: "Go to Dashboard"
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.2  HOME / DASHBOARD  (route: /)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Purpose    : At-a-glance financial health + active alerts. First screen seen
+             every session. Must communicate urgency without creating anxiety.
+
+Header     : "Good morning, Rajesh ✦" | Date | Bell icon (notification count)
+
+────── SECTION A: ALERT BANNER (conditional, highest priority) ──────
+  Shown when: any contract in CLAIM_NOW state
+  Style     : Full-width red card, white text
+  Content   :
+    "🔴 File your claim now"
+    "MCX Steel has triggered your [Buyer Name] contract"
+    "₹[amount] entitlement | [X] days left"
+  CTA       : "File Claim →" (white button, full-width)
+  Behavior  : Dismissible per breach_event; re-appears after 4h if not actioned
+
+────── SECTION B: SUMMARY STATS ROW ──────
+  4 metric cards in 2×2 grid (mobile) or 4-column row (desktop)
+  Each card: large number, small label, tap navigates to relevant section
+
+  Card 1: Total Unclaimed Entitlement
+          ₹[total across all active contracts]
+          "Across [N] contracts"
+          Color: Primary Blue if >0, else grey
+
+  Card 2: Active Breaches
+          [N] contracts
+          Label: "Ready to file" (red) | "Monitoring" (amber) | "None" (green)
+
+  Card 3: Claims Filed (this month)
+          [N] claims
+          "₹[amount] total value"
+
+  Card 4: Settled This Year
+          ₹[amount]
+          "From [N] claims"
+
+────── SECTION C: CONTRACT CARDS (active monitoring only) ──────
+  Heading: "Your Contracts"  [+ Add Contract] button (top right)
+  Each card (ContractMonitorCard):
+
+  ┌──────────────────────────────────────────────┐
+  │ [StatusPill]          [ClaimWindowBadge]      │
+  │ Buyer Name                                    │
+  │ MCX Steel · Since [date]                      │
+  │                                               │
+  │ [CommoditySparkline — 64px tall]              │
+  │                                               │
+  │ Current: ₹67,200/MT    Threshold: ₹60,000/MT │
+  │                                               │
+  │ [EntitlementCounter]   [NoticeCountdown]      │
+  │ ₹49,700 earned         8 days left            │
+  │                                               │
+  │ [View Details]         [File Claim →]         │
+  └──────────────────────────────────────────────┘
+
+  Card states:
+    CLAIM_NOW  : Red left border, red CLAIM NOW badge, pulsing entitlement counter
+    MONITOR    : Amber left border, amber MONITOR badge
+    HOLD       : Grey border, grey HOLD badge, muted entitlement
+    NO BREACH  : Grey border, "No breach" text instead of counter
+
+  Empty state (no contracts): Full-width card with upload icon
+    "Upload your first contract to start monitoring"
+    CTA: "Upload Contract"
+
+────── SECTION D: RECENT CLAIM ACTIVITY (last 3) ──────
+  Compact list, each row: Buyer | Amount | Status pill | Date
+  "View all claims →" footer link
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.3  CONTRACT UPLOAD FLOW  (route: /contracts/upload)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Step UP-1: Upload
+  Layout     : Full-screen drop zone on desktop; tap-to-pick on mobile
+  Content    :
+    Large upload icon (dashed border box)
+    "Tap to upload your contract"
+    Subtext: "PDF or Word document · Max 50MB"
+    Contract type toggle: [Draft] [Signed] (segmented control)
+  States     :
+    Idle        : dashed border, grey icon
+    Dragging    : solid blue border, blue icon, "Drop here"
+    Uploading   : progress bar + "Uploading..."
+    Uploaded    : green checkmark + filename + file size
+  Error states:
+    File too large: inline red text "File exceeds 50MB limit"
+    Wrong format : "Only PDF and Word (.docx) files are supported"
+  CTA        : "Analyze Contract" — enabled only after successful upload
+
+Step UP-2: Processing (full screen, no navigation)
+  Layout     : Centered, progress indicator
+  Content    :
+    Animated processing graphic (document + magnifier)
+    Progress steps (vertical stepper, animates as each completes):
+      ✓ Document uploaded
+      ○ Extracting text...
+      ○ Finding PVC clause...
+      ○ Scoring clause fairness...
+      ○ Generating recommendations...
+    Estimated time: "~30 seconds"
+    Supabase Realtime: steps update in real-time as Celery tasks complete
+  Fallback   : If > 60s, show "Still working..." reassurance message
+  Low quality warning: if extraction_quality_score < 0.7, show amber banner
+    "Document scan quality is low — some fields may need your confirmation"
+
+Step UP-3: Results (clause analysis, see §7.4)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.4  CONTRACT ANALYSIS SCREEN  (route: /contracts/:id/analysis)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Purpose    : Show clause intelligence output after extraction. Two use cases:
+             (A) Draft contract — guide negotiation
+             (B) Signed contract — confirm parameters before monitoring
+
+Layout     : Scrollable single column. Sticky top bar: Buyer name + contract date
+
+────── SECTION A: OVERALL SCORE ──────
+  [FairnessScoreRing — 120px, centered]
+  Score: 14/25
+  Label: "MODERATE RISK"
+  Subtext: "3 of 5 clause dimensions need improvement"
+  CTA (draft): "Download Negotiation Brief"
+  CTA (signed): "Activate Monitoring"
+
+────── SECTION B: DIMENSION BREAKDOWN ──────
+  5 rows, each:
+  ┌─────────────────────────────────────────────────┐
+  │ [Icon] Index Specificity          ●●●●○  4/5    │
+  │        MCX Steel HRC — verifiable index          │
+  │        ✓ This is good                            │
+  └─────────────────────────────────────────────────┘
+  Or for low-scoring dimension:
+  ┌─────────────────────────────────────────────────┐
+  │ [Icon] Notice Period              ●●○○○  2/5    │
+  │        7 days — high risk of missing deadline    │
+  │  ▼  View recommended language                    │
+  └─────────────────────────────────────────────────┘
+  Expandable: tapping "View recommended language" shows:
+    - Why this is unfair (2 sentences)
+    - Suggested redline clause (styled as contract text, copyable)
+    - Market standard reference
+
+────── SECTION C: EXTRACTED PARAMETERS ──────
+  Expandable section "View extracted clause details"
+  Table: Parameter | Extracted Value | Source
+  Shows all fields from pvc_formula_json
+  Low-confidence fields flagged with ⚠ icon + "Please verify"
+  Editable inline if confidence < 0.7 (supplier can correct extraction errors)
+
+────── SECTION D: CTA BLOCK ──────
+  For DRAFT contracts:
+    Primary: "Download Negotiation Brief" (PDF, no branding option)
+    Secondary: "Upload Signed Contract"
+
+  For SIGNED contracts:
+    Primary: "Activate Monitoring" — opens confirmation sheet
+    Confirmation sheet asks:
+      Estimated monthly volume: [number input] [unit dropdown]
+      "We'll notify you the moment [Commodity] crosses ₹[threshold_price]"
+      [Confirm] [Cancel]
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.5  CONTRACT DETAIL / MONITORING SCREEN  (route: /contracts/:id)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Purpose    : Real-time monitoring view for an active signed contract.
+             Live data via Supabase Realtime.
+
+────── SECTION A: HEADER STATUS BAR ──────
+  Buyer Name (large, H1)
+  Contract ref | Commodity | Effective date
+  [StatusPill] [ClaimWindowBadge]
+
+────── SECTION B: HERO METRIC BLOCK ──────
+  Two-column layout:
+  Left:  [EntitlementCounter — display size]
+         "₹49,700 earned"
+         "Since breach on 01 Mar 2025"
+  Right: [NoticeCountdown]
+         "8 days left"
+         "Notice deadline: 23 Apr 2025"
+
+  If CLAIM_NOW: this entire block has a red background card with white text
+  CTA (full width below block, red): "File Claim Now →"
+
+────── SECTION C: COMMODITY PRICE CHART ──────
+  [ConfidenceBandChart — 240px tall on mobile]
+  Controls:
+    Time range pills: [1M] [3M] [6M] — default 3M
+    Toggle: [History] [+ Forecast] — default shows both
+  On Forecast view:
+    Dashed forecast line from today
+    Semi-transparent band (p10–p90)
+    "Based on LNN forecast — 71% probability prices stay elevated for 30 days"
+  Chart annotations:
+    Red horizontal line: "Your threshold ₹60,000"
+    Vertical marker at breach start: "Breach started"
+
+────── SECTION D: RECOMMENDATION PANEL ──────
+  Heading: "Should you file now?"
+  [ClaimWindowBadge — large]
+
+  CLAIM_NOW state:
+    "Our forecast shows 71% probability that steel prices stay above your
+    threshold for the next 30 days. You have 8 days left to file.
+    Filing now maximizes your ₹49,700 entitlement."
+    CTA: "File Claim →" (red, full width)
+
+  MONITOR state:
+    "Prices have breached your threshold. Forecast probability is 54% —
+    not high enough to recommend filing immediately. We'll re-evaluate
+    in 5 days and notify you."
+    CTA: "Notify me when ready" (secondary, already default ON)
+
+  HOLD state:
+    "This looks like a short spike. Forecast probability that prices stay
+    elevated for 30 days is only 28%. Filing now may result in a rejected
+    claim. We recommend waiting."
+
+  How is this calculated? (expandable)
+    Shows simplified explanation of LNN model + confidence calculation
+
+────── SECTION E: CALCULATION BREAKDOWN ──────
+  Expandable "How is ₹49,700 calculated?"
+  Shows step-by-step in a styled breakdown:
+    Current MCX Steel price    ₹67,200 /MT   (MCX, 15 Apr 2025 14:32)
+    Your threshold price       ₹60,000 /MT   (baseline ₹57,143 × 1.05)
+    Price above threshold      ₹7,200 /MT
+    Contract formula (B)       ₹142 per unit per ₹100/MT change
+    Your monthly volume        350 units
+    Days above threshold       46 days
+    Total entitlement          ₹49,700
+  [View full audit trail] → opens document
+
+────── SECTION F: CLAIM HISTORY FOR THIS CONTRACT ──────
+  Compact table: Date | Amount | Status | Actions
+  "No claims filed yet" empty state if applicable
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.6  CLAIM FILING FLOW  (triggered from contract detail or dashboard alert)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Step CF-1: Confirmation Bottom Sheet
+  Trigger    : Tap "File Claim →" anywhere
+  Layout     : Bottom sheet (slides up, 70% screen height)
+  Content    :
+    "File Price Revision Claim"
+    Claim summary card (grey bg):
+      Buyer: [Buyer Name]
+      Commodity: MCX Steel
+      Claim Amount: ₹49,700
+      Revised Unit Price: ₹[X]
+      Effective Date: [date]
+    "This claim will be sent to [Buyer Name]'s procurement team by email
+    and WhatsApp. A formal notice PDF will be generated and attached."
+    Toggle: [Include digital signature] (if Aadhaar eSign enrolled)
+    Checkbox: [I confirm these details are correct]
+  CTAs       :
+    Primary: "Confirm and File" — enabled after checkbox
+    Secondary: "Review Documents First" → CF-2
+    Tertiary: "Cancel" (text link)
+
+Step CF-2: Document Preview (optional path)
+  Full-screen PDF preview (iframe or native viewer)
+  Header: "Claim Notice Draft"
+  Nav: [< Back] [File Claim →]
+  Shows generated notice PDF before filing
+
+Step CF-3: Generating (full screen, no navigation)
+  Centered animation: document generation graphic
+  Progress steps:
+    ✓ Claim registered
+    ○ Generating notice PDF...
+    ○ Generating supporting appendix...
+    ○ Sending to [Buyer Name]...
+  Real-time via Supabase Realtime
+
+Step CF-4: Filed Confirmation
+  Layout     : Success screen
+  Content    :
+    Large green checkmark (animated)
+    "Claim Filed Successfully"
+    "₹49,700 claim sent to [Buyer Name]"
+    "Delivered to: buyer@company.com"
+    "Response deadline: [date] (14 days)"
+    [DocumentCard — Claim Notice PDF]
+    [DocumentCard — Supporting Appendix PDF]
+  CTAs       :
+    Primary: "Track this Claim"
+    Secondary: "Back to Dashboard"
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.7  CLAIM DETAIL SCREEN  (route: /claims/:id)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+────── SECTION A: CLAIM HEADER ──────
+  Buyer name | Commodity
+  Claim amount (H1): ₹49,700
+  Filed: 15 Apr 2025  |  Method: VOICE
+
+────── SECTION B: LIFECYCLE STEPPER ──────
+  [ProgressStepper]
+  Filed (15 Apr) → Delivered (15 Apr) → Awaiting Response → Settled
+
+────── SECTION C: TIMELINE / ACTIVITY FEED ──────
+  Chronological list:
+    📧 15 Apr 14:35 — Email delivered to buyer@company.com
+    💬 15 Apr 14:35 — WhatsApp delivered
+    📞 15 Apr 14:20 — Voice call confirmed by Rajesh (Hindi)
+    📄 15 Apr 14:21 — Notice PDF generated
+    ⏰ 29 Apr       — Buyer response deadline
+  Latest at top, colour-coded by event type
+
+────── SECTION D: BUYER RESPONSE ──────
+  If pending:
+    "Waiting for [Buyer] to respond"
+    Response deadline pill + countdown
+    "Reminder sent 3 days before deadline automatically"
+    CTA: "Log buyer response manually" (if out-of-band communication)
+
+  If ACCEPTED:
+    Green banner: "Buyer accepted your claim ✓"
+    Settlement tracking: "Watching for ₹49,700 from [Buyer's bank]"
+
+  If DISPUTED:
+    Red banner + dispute reason (if logged)
+    CTAs: "Generate MSME Samadhaan Application" | "Generate Arbitration Letter"
+
+  If PARTIAL:
+    Amber banner: "Buyer paid ₹30,000. Outstanding: ₹19,700"
+
+  Log response form (expandable):
+    Response: [Accepted | Disputed | Partial]
+    Amount accepted (if partial): [number]
+    Date: [date picker]
+    Notes: [text]
+    [Save Response]
+
+────── SECTION E: DOCUMENTS ──────
+  [DocumentCard — Claim Notice PDF]
+  [DocumentCard — Supporting Appendix PDF]
+  [DocumentCard — Escalation Letter] (if generated)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.8  CLAIM HISTORY  (route: /claims)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Layout     : Filterable list, one row per claim
+
+Filter bar : [All] [Pending] [Settled] [Disputed] + date range + buyer dropdown
+
+Each row:
+  Buyer Name            left
+  ₹Amount               right (tabular mono)
+  StatusPill            below amount
+  Filed date            below buyer name
+  Tap → Claim Detail
+
+Summary footer:
+  "Total claimed: ₹2,40,000  |  Total settled: ₹1,80,000"
+
+Export:
+  "Export CSV" button top right — triggers CSV download of filtered view
+
+Empty state: "No claims yet. File your first claim when a breach is detected."
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.9  BUYER ACCOUNTABILITY  (route: /buyers)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Purpose    : Supplier looks up a buyer's track record before signing or escalating.
+
+Layout     : Search bar + results list
+
+Search     : Buyer company name or CIN (type-ahead, debounced 300ms)
+
+────── YOUR BUYERS (pre-populated section) ──────
+  Header: "Buyers you work with"
+  Shows buyers from supplier's active contracts, ranked by honor rate ascending
+  (worst first — needs attention)
+
+────── SEARCH RESULTS ──────
+  Each buyer card:
+  ┌─────────────────────────────────────────────────┐
+  │ [Company Name]                    [Trend arrow] │
+  │ CIN: U12345MH2010PLC123456                      │
+  │                                                 │
+  │  Honor Rate    Avg Resolution   Claims Filed    │
+  │   87%          12 days          47 claims       │
+  │                                                 │
+  │ [StatusPill: RELIABLE / MODERATE / POOR]        │
+  └─────────────────────────────────────────────────┘
+
+  Tap → Buyer Detail (route: /buyers/:cin)
+
+Buyer Detail Screen:
+  Company name + CIN
+  Honor Rate ring (same FairnessScoreRing component, repurposed)
+  Metric grid:
+    Total claims received | Claims honored | Claims disputed | Avg response days
+  Trend chart (12-month honor rate, Recharts line chart)
+  "Insufficient data" state if < 3 claims
+  Note at bottom: "All data is aggregated across multiple suppliers.
+  Individual supplier identities are never disclosed."
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.10  NOTIFICATION CENTER  (accessible from bell icon)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Layout     : Full-screen slide-in panel (right on desktop, bottom sheet on mobile)
+Content    : Chronological list, most recent first
+Each item   : Icon + Title + Body (truncated 2 lines) + time ago + read indicator
+Types       :
+  🔴 BREACH_DETECTED       — red icon
+  🟡 CLAIM_WINDOW_OPEN     — amber icon
+  ⏱ NOTICE_PERIOD_WARNING  — red pulsing
+  📧 CLAIM_DELIVERED       — blue icon
+  ✅ SETTLEMENT_RECEIVED   — green icon
+  🚨 BUYER_NON_RESPONSIVE  — red icon
+Tap → navigates to relevant contract/claim
+"Mark all read" button top right
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7.11  PROFILE / SETTINGS  (route: /profile)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Sections:
+  Company Info  : Name, GSTIN, owner (read-only after verification)
+  Language      : Segmented control [हिंदी] [தமிழ்] [English]
+  Notifications : Toggle per type (push / WhatsApp per event type)
+  Bank Account  : Stitch connection status + Reconnect / Disconnect
+  Data & Privacy:
+    [Download my data] — triggers async export
+    [Delete my contract data] — confirmation modal with dire warning
+  Logout        : Red text link at bottom
+
+────────────────────────────────────────────────────────────────────────────────
+8. MICRO-INTERACTIONS & MOTION
+────────────────────────────────────────────────────────────────────────────────
+
+  Entitlement counter update  : Count-up animation, 300ms ease-out
+  Breach alert appearance     : Slide down + fade in, 200ms
+  Status pill changes         : Cross-fade between colors, 150ms
+  Chart threshold breach zone : Animate fill on load, 400ms ease-in
+  Claim confirmation button   : Scale 0.97 on press (tactile feedback)
+  Processing steps            : Each step icon cross-fades from spinner to checkmark
+  Bottom sheet                : Spring physics (iOS-feel), damping 0.8
+  Toast                       : Slide in top, fade out, don't block main content
+  Sparkline on card            : Draw animation on first render, 600ms
+
+  Reduced motion: honor prefers-reduced-motion — disable count-up and
+  spring animations; use instant transitions
+
+────────────────────────────────────────────────────────────────────────────────
+9. LOADING & EMPTY STATES
+────────────────────────────────────────────────────────────────────────────────
+
+  Skeleton loaders : Use for all async data. Match exact layout of loaded state
+                     (card skeletons, chart skeleton, metric grid skeleton).
+                     No spinners except during explicit user-triggered actions.
+
+  Contract extraction: Full-screen processing view (§7.3 Step UP-2) — not skeleton
+
+  Empty states per screen:
+    Home — no contracts    : Upload contract illustration + CTA
+    Home — no breaches     : "All contracts are within threshold" (green check)
+    Claims — none filed    : "No claims yet" + illustration
+    Buyers — no results    : "No buyer found — check the CIN or company name"
+    Notification — none    : "You're all caught up 🎉"
+
+  Error states:
+    Network error          : "Check your connection" + Retry button
+    Extraction failed      : "We couldn't read this contract" + Upload another / Contact support
+    API error              : Generic "Something went wrong" + Retry, log to Sentry
+
+────────────────────────────────────────────────────────────────────────────────
+10. FORMS & INPUT PATTERNS
+────────────────────────────────────────────────────────────────────────────────
+
+  Labels     : Always above field, never placeholder-only
+  Validation : Inline, on blur (not on every keystroke)
+  Error text : Below field in red, icon + message
+  Success    : Green checkmark icon on valid field (GSTIN only)
+  Numeric    : Always use inputmode="numeric" or "decimal" on mobile
+  Currency   : Show ₹ prefix, format with Indian number system (lakhs/crores)
+               e.g., ₹49,700 not ₹49700; ₹1,20,000 not ₹120,000
+  Dropdowns  : Use native select on mobile for state/language pickers;
+               custom searchable dropdown only for buyer search
+  Date       : Use date picker; default to today; restrict to reasonable ranges
+
+────────────────────────────────────────────────────────────────────────────────
+11. ACCESSIBILITY
+────────────────────────────────────────────────────────────────────────────────
+
+  Color contrast : All text/bg combinations ≥ 4.5:1 (WCAG AA)
+  Touch targets  : Minimum 48×48px for all interactive elements
+  Focus rings    : Visible on all focusable elements (keyboard users on desktop)
+  Screen reader  : aria-label on icon-only buttons; aria-live on live counters
+  Chart alt text : aria-label on chart containers with key values stated
+  Form labels    : htmlFor/id association on all inputs
+  Semantic HTML  : h1→h2→h3 hierarchy respected; nav, main, section landmarks
+  No color alone : Status never conveyed by color only — always paired with icon
+                   or text label (for color blindness)
+
+────────────────────────────────────────────────────────────────────────────────
+12. RESPONSIVE BREAKPOINTS
+────────────────────────────────────────────────────────────────────────────────
+
+  Mobile       : <640px    — primary design target
+  Tablet       : 640–1024px — 2-column grid for cards; bottom bar stays
+  Desktop      : >1024px   — left sidebar nav; wider charts; 3-col grid
+
+  Key layout changes at desktop:
+    Bottom tab bar → fixed left sidebar (240px)
+    Contract cards → 3-column masonry grid
+    Chart height → 320px (more real estate)
+    Bottom sheets → right-side modal panels (400px wide)
+    Sticky header → app-level top bar with breadcrumb
+
+────────────────────────────────────────────────────────────────────────────────
+13. PWA REQUIREMENTS
+────────────────────────────────────────────────────────────────────────────────
+
+  manifest.json:
+    name: "ProcureLink"
+    short_name: "ProcureLink"
+    start_url: "/"
+    display: "standalone"
+    background_color: "#FFFFFF"
+    theme_color: "#1A56DB"
+    icons: 192×192 + 512×512 (maskable)
+
+  Service Worker:
+    Cache strategy: Cache-first for static assets; Network-first for API data
+    Offline fallback: Serve last-cached dashboard state with "Offline" banner
+    Push notifications: Web Push API for breach alerts and claim updates
+    Install prompt: Show "Add to home screen" prompt after 2nd session
+
+────────────────────────────────────────────────────────────────────────────────
+14. CRITICAL UX RULES (must not be violated in implementation)
+────────────────────────────────────────────────────────────────────────────────
+
+  R1  The ₹ entitlement number is always the LARGEST text on any screen
+      where a breach is active. Never make it smaller than the buyer name.
+
+  R2  "File Claim" button must be RED on CLAIM_NOW screens — never blue,
+      never grey. Red = urgency = money being lost every day.
+
+  R3  Never show the raw PVC formula text as the primary interface.
+      Always translate formula → plain language → then show formula detail
+      behind a tap for verification.
+
+  R4  Voice call activation is done by the backend — the UI shows a
+      "Call incoming" status screen when a call is being initiated.
+      Do not show a "dial" button — users don't initiate calls, the
+      system calls them.
+
+  R5  Contract PDFs uploaded by the supplier must never be visible to
+      any other supplier's session. No shared contract viewing.
+
+  R6  The notice period countdown must be visible on EVERY screen that
+      mentions a breach. Not just the contract detail screen.
+
+  R7  Buyer name in claim documents must exactly match the legal entity
+      name from the contract. Never truncate or abbreviate buyer names
+      in claim documents (only in list views where space is constrained).
+
+  R8  All ₹ amounts must use Indian number formatting throughout:
+      ₹49,700 / ₹1,50,000 / ₹12,50,000 — never Western comma grouping
+      for amounts above ₹99,999.
+
+  R9  Chart threshold line must always be red and labeled "Your threshold".
+      Never let it be confused with a benchmark or average line.
+
+  R10 The "Buyer Accountability" data must display a disclaimer on every
+      view: "Data is anonymized. Supplier identities are never disclosed."
+      This is a legal and trust requirement.
+
+────────────────────────────────────────────────────────────────────────────────
+15. SCREEN INVENTORY SUMMARY
+────────────────────────────────────────────────────────────────────────────────
+
+  OB-1   Language Select
+  OB-2   Phone OTP Auth
+  OB-3   Company Registration
+  OB-4   Bank Connection (Stitch)
+  HM-1   Home / Dashboard
+  UP-1   Contract Upload
+  UP-2   Processing
+  CA-1   Contract Analysis (draft)
+  CA-2   Contract Analysis (signed — activate monitoring)
+  CD-1   Contract Detail / Live Monitoring
+  CF-1   Claim Filing — Confirmation Sheet
+  CF-2   Claim Filing — Document Preview
+  CF-3   Claim Filing — Generating
+  CF-4   Claim Filing — Success
+  CL-1   Claim Detail
+  CH-1   Claim History
+  BA-1   Buyer Accountability Search
+  BA-2   Buyer Detail
+  NC-1   Notification Center
+  PR-1   Profile / Settings
+
+  Total: 20 distinct screens
+
+================================================================================
+  END OF UI/UX REQUIREMENTS
+  ProcureLink UIUX v1.0 | Team Hello Kitty | CSI-VITC ORIGINS 2026
+================================================================================

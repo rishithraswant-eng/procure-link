@@ -1,0 +1,159 @@
+================================================================================
+  PROCURELINK — 3 PHASE IMPLEMENTATION PLAN
+  CSI-VITC ORIGINS 2026 | Team Hello Kitty
+================================================================================
+
+────────────────────────────────────────────────────────────────────────────────
+PHASE 1 — FOUNDATION (Hours 0–12)
+Goal: Infrastructure live, contract intelligence working end-to-end
+────────────────────────────────────────────────────────────────────────────────
+
+INFRA SETUP (0–2h)
+  □ Supabase project: run full schema migration (all 16 tables + TimescaleDB)
+  □ Redis Cloud instance + Celery config
+  □ FastAPI skeleton: JWT middleware, health endpoint, CORS
+  □ Vercel: React app deployed (blank shell, routing configured)
+  □ ENV: all API keys loaded (Claude, ElevenLabs, Twilio, Stitch, SendGrid, NexusX)
+  □ GitHub Actions: CI pipeline (lint + deploy on push)
+
+AUTH & ONBOARDING (2–4h)
+  □ Supabase Auth: OTP via mobile
+  □ OB-1 to OB-4 screens (Language → OTP → Company Reg → Bank/Stitch OAuth)
+  □ GSTN sandbox API: GSTIN verification on registration
+  □ /api/v1/suppliers POST endpoint
+
+CONTRACT INTELLIGENCE (4–10h)
+  □ POST /api/v1/contracts/upload (multipart, Supabase Storage)
+  □ PyMuPDF extraction pipeline + pdfplumber layout analysis
+  □ Tesseract OCR fallback with quality gate (score < 0.7)
+  □ Claude API prompt chain: Extract → Classify → Validate (3 calls)
+  □ Pydantic v2 schema validation of Claude JSON output
+  □ PVC template classifier (A–F)
+  □ Fairness scoring engine (5 dimensions × weights)
+  □ Negotiation brief generation (Claude call 3) → WeasyPrint PDF
+  □ Contract registration to monitoring pipeline (sets monitoring_active = TRUE)
+  □ Supabase Realtime: push extraction status to frontend
+  □ Frontend: UP-1, UP-2, CA-1, CA-2 screens (upload → processing → analysis)
+
+PHASE 1 CHECKPOINT
+  ✓ Upload PDF → extraction complete → fairness score → brief PDF downloadable
+  ✓ Signed contract activates monitoring pipeline
+
+────────────────────────────────────────────────────────────────────────────────
+PHASE 2 — INTELLIGENCE ENGINE (Hours 12–24)
+Goal: Live commodity monitoring, LNN inference, breach detection, voice claim
+────────────────────────────────────────────────────────────────────────────────
+
+COMMODITY INGESTION (12–15h)
+  □ NexusX WebSocket connection: MCX Steel primary (demo commodity)
+  □ Kafka consumer group: procurelink-commodity-consumers
+  □ TimescaleDB write: commodity_prices hypertable
+  □ Redis cache: commodity:latest:<COMMODITY> (10min TTL)
+  □ Fallback: stooq poller if NexusX gap > 15 min
+  □ data_source_health heartbeat writer (Celery beat, every 5 min)
+  □ Macro indicators ingester: USDINR + Brent (daily, at 08:00 IST)
+
+LNN INFERENCE (15–18h)
+  □ Deploy 6 pre-trained ONNX models to NexusX compute
+  □ MinMaxScaler pickle files loaded at service startup
+  □ ONNX Runtime inference pipeline (60-day lookback window builder)
+  □ lnn_forecasts table writer after each inference run
+  □ Redis cache: lnn:forecast:<COMMODITY>:latest (6h TTL)
+  □ Sustained breach probability calculation (p10/p50/p90 formula)
+
+THRESHOLD EVALUATION ENGINE (18–21h)
+  □ Celery task: evaluate_thresholds — triggered after every price tick
+  □ Evaluates all monitoring_active = TRUE contracts for the commodity
+  □ breach_events table: create on first breach, update accumulated_entitlement
+  □ Entitlement calculation (per-unit × days × volume, formula-specific)
+  □ claim_window_recommendation logic (CLAIM_NOW / MONITOR / HOLD)
+  □ On CLAIM_NOW transition:
+      - Push notification (PWA Web Push)
+      - Queue voice_call_task
+      - breach:active Redis cache update
+
+VOICE + CLAIM FILING (21–24h)
+  □ ElevenLabs agent setup: Hindi + Tamil + English personas
+  □ Twilio outbound call: ElevenLabs → Twilio → supplier mobile
+  □ Intent recognition: haan/yes → CONFIRM_FILING, review → DOC_ONLY, baad mein → DEFER
+  □ voice_interactions table writer (transcript + intent)
+  □ On CONFIRM_FILING → trigger generate_claim Celery task:
+      WeasyPrint claim notice PDF (with clause text, calculation, appendix)
+      Matplotlib chart: 90d price history + threshold + LNN forecast
+      SendGrid email to buyer (claim notice + appendix attached)
+      WhatsApp Business API secondary delivery
+  □ claims table writer + buyer_response_deadline calculation
+  □ Frontend: CF-1 through CF-4 screens (confirm → generating → success)
+  □ CD-1 Contract Detail screen: live chart + entitlement counter + recommendation panel
+
+PHASE 2 CHECKPOINT
+  ✓ Live MCX price → threshold eval → CLAIM_NOW → voice call → claim PDF sent to buyer
+  ✓ Dashboard shows live price chart, LNN forecast, entitlement counter
+
+────────────────────────────────────────────────────────────────────────────────
+PHASE 3 — ACCOUNTABILITY + POLISH (Hours 24–36)
+Goal: Full lifecycle complete, buyer tracking, settlement, demo-ready
+────────────────────────────────────────────────────────────────────────────────
+
+BUYER RESPONSE TRACKING (24–26h)
+  □ Celery beat: check buyer_response_deadline daily
+  □ At deadline - 3 days: automated reminder email (SendGrid)
+  □ At deadline: flag BUYER_NON_RESPONSIVE, push + WhatsApp to supplier
+  □ MSME Samadhaan pre-filled application generator (WeasyPrint)
+  □ POST /api/v1/claims/:id/buyer-response endpoint (manual log)
+  □ Frontend: CL-1 Claim Detail screen (timeline, buyer response section)
+
+SETTLEMENT RECONCILIATION (26–27h)
+  □ Stitch webhook handler: filter by buyer IFSC + amount proximity (±5%)
+  □ On match: claim → SETTLED, buyer_accountability record updated
+  □ Supplier push: "₹X received from [Buyer]. Claim closed."
+
+BUYER ACCOUNTABILITY LAYER (27–29h)
+  □ Celery task: update_buyer_accountability after every claim status change
+  □ honor_rate, avg_resolution_days, trend calculation
+  □ data_sufficient flag (≥ 3 claims)
+  □ Low honor rate notification: email to buyer if honor_rate < 0.70
+  □ GET /api/v1/buyers/:cin/accountability endpoint
+  □ Frontend: BA-1 search + BA-2 buyer detail screen
+
+REMAINING FRONTEND SCREENS (29–32h)
+  □ HM-1 Home dashboard (summary stats, contract cards, alert banner)
+  □ CH-1 Claim history (filterable list, CSV export)
+  □ NC-1 Notification center
+  □ PR-1 Profile / settings (language, notification toggles, bank reconnect)
+  □ Supabase Realtime subscriptions: live entitlement counter + breach status
+  □ PWA manifest + service worker (offline fallback, install prompt)
+
+DEMO DATA + INTEGRATION TESTING (32–35h)
+  □ Seed: "Rajesh Industries" supplier, MCX Steel contract at breach level
+  □ Seed: LNN forecast showing 71% sustained probability
+  □ Seed: 1 completed claim in history (shows full lifecycle)
+  □ Seed: 2 buyers in accountability index with different honor rates
+  □ End-to-end test: upload → extract → breach → voice call → claim PDF → delivery
+  □ Verify: Supabase Realtime live updates on dashboard
+  □ Verify: WhatsApp delivery in demo environment
+  □ RLS policies: confirm cross-supplier data isolation
+
+PITCH PREP (35–36h)
+  □ Demo script (4–5 min): Rajesh persona walkthrough
+  □ Backup demo video recorded (Loom)
+  □ 10-slide deck final pass
+
+================================================================================
+  CRITICAL PATH
+  LNN inference → threshold evaluation → voice call initiation
+  If Twilio breaks: fallback to dashboard-button claim filing for demo
+  Do not spend > 2h debugging telephony
+
+  RISK BUFFER ALLOCATION
+  Phase 1: +1h buffer for Claude API prompt tuning
+  Phase 2: +1h buffer for NexusX WebSocket auth issues
+  Phase 3: +1h buffer for WeasyPrint PDF rendering on Linux
+
+  TEAM SPLIT (suggested, 2 people)
+  Person A: Backend (FastAPI, Celery, Claude, LNN, claim generation)
+  Person B: Frontend (React screens, Recharts, Supabase Realtime, PWA)
+  Both: Phase 3 integration testing together
+================================================================================
+  END | ProcureLink Implementation Plan v1.0 | Team Hello Kitty
+================================================================================
