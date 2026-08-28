@@ -4,13 +4,17 @@ import UploadScreen from './components/UploadScreen';
 import ContractAnalysis from './components/ContractAnalysis';
 import LiveMonitoring from './components/LiveMonitoring';
 import BuyerAccountability from './components/BuyerAccountability';
-import { Home, FileText, Activity, Building2 } from 'lucide-react';
+import { SupplyIQDashboard } from './components/SupplyIQDashboard';
+import { OrderProcessingScreen } from './components/OrderProcessingScreen';
+import { PlanReviewScreen } from './components/PlanReviewScreen';
+import { Home, FileText, Activity, Building2, Truck } from 'lucide-react';
 
-type Screen = 'dashboard' | 'upload' | 'details' | 'buyers';
+type Screen = 'dashboard' | 'upload' | 'details' | 'buyers' | 'supplyiq' | 'supplyiq_processing' | 'supplyiq_review';
 
 function App() {
   const [currentScreen, setCurrentScreen] = useState<Screen>('dashboard');
   const [selectedContractId, setSelectedContractId] = useState<string>('c1b2c3d4-0000-0000-0000-000000000003');
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   const handleUploadSubmit = (contractId: string) => {
     setSelectedContractId(contractId);
@@ -20,6 +24,15 @@ function App() {
   const handleViewDetails = (contractId: string) => {
     setSelectedContractId(contractId);
     setCurrentScreen('details');
+  };
+
+  const handleOrderSelect = (orderId: string, status: string) => {
+    setSelectedOrderId(orderId);
+    if (status === 'AWAITING_APPROVAL' || status === 'EXECUTING') {
+      setCurrentScreen('supplyiq_review');
+    } else {
+      setCurrentScreen('supplyiq_processing');
+    }
   };
 
   const renderScreen = () => {
@@ -38,6 +51,12 @@ function App() {
         );
       case 'buyers':
         return <BuyerAccountability />;
+      case 'supplyiq':
+        return <SupplyIQDashboard onOrderSelect={handleOrderSelect} />;
+      case 'supplyiq_processing':
+        return selectedOrderId ? <OrderProcessingScreen orderId={selectedOrderId} onProceed={() => setCurrentScreen('supplyiq_review')} /> : null;
+      case 'supplyiq_review':
+        return selectedOrderId ? <PlanReviewScreen orderId={selectedOrderId} onPlanApproved={() => setCurrentScreen('supplyiq')} /> : null;
       default:
         return <Dashboard onUploadClick={() => setCurrentScreen('upload')} onViewDetails={handleViewDetails} />;
     }
@@ -94,6 +113,14 @@ function App() {
           >
             <Building2 className="w-6 h-6" />
             <span className="text-[10px] font-medium">Buyers</span>
+          </button>
+          
+          <button 
+            onClick={() => setCurrentScreen('supplyiq')} 
+            className={`flex flex-col items-center justify-center w-full h-full space-y-1 ${currentScreen.startsWith('supplyiq') ? 'text-[#1A56DB]' : 'text-gray-500'}`}
+          >
+            <Truck className="w-6 h-6" />
+            <span className="text-[10px] font-medium">SupplyIQ</span>
           </button>
         </div>
       </nav>

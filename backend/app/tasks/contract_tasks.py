@@ -71,7 +71,11 @@ def process_contract_task(self, contract_id: str, pdf_bytes_hex: str = None):
         
         # 2. Extract Text
         publish_status_update(contract_id, "PROCESSING", {"step": "2/4", "message": "Extracting Layout & Text"})
-        raw_text, extract_method, quality_score = extract_text_from_pdf(pdf_bytes)
+        extract_result = extract_text_from_pdf(pdf_bytes)
+        if not extract_result or len(extract_result) < 3:
+            raw_text, extract_method, quality_score = "", "fallback", 0.0
+        else:
+            raw_text, extract_method, quality_score = extract_result
         
         # 3. Anonymize Text
         anon_text = anonymize_contract_text(

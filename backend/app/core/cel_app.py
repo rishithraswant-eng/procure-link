@@ -5,7 +5,7 @@ celery_app = Celery(
     "procurelink_tasks",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
-    include=["app.tasks.contract_tasks"]
+    include=["app.tasks.contract_tasks", "app.tasks.supplyiq_tasks", "app.tasks.monitoring_tasks"]
 )
 
 celery_app.conf.update(

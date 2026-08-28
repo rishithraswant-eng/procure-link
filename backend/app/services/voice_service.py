@@ -19,6 +19,12 @@ Current MCX steel price is {current_price} rupees, exceeding your contract thres
 You are entitled to claim {claim_amount} rupees. 
 Say yes to file the claim now."""
 
+HINDI_ORDER_SCRIPT = """Aapka {sku} order — agent ne ek plan banaya hai.
+{cost} mein {lead_time} din mein deliver hoga. Approve karna chahte hain?"""
+
+ENGLISH_ORDER_SCRIPT = """For your {sku} order, the agent has found a fulfilment plan.
+It will cost {cost} and take {lead_time} days. Do you want to approve this plan?"""
+
 def get_call_script(language: str, supplier_name: str, buyer_name: str, current_price: float, claim_amount: float) -> str:
     template = HINDI_SCRIPT if language == 'hi' else ENGLISH_SCRIPT
     return template.format(
@@ -130,3 +136,53 @@ def initiate_voice_call(
             "status": "FAILED",
             "message": str(e)
         }
+
+def get_order_approval_script(language: str, sku: str, cost: float, lead_time: int) -> str:
+    template = HINDI_ORDER_SCRIPT if language == 'hi' else ENGLISH_ORDER_SCRIPT
+    return template.format(
+        sku=sku,
+        cost=f"₹{cost:,.0f}",
+        lead_time=lead_time
+    )
+
+def initiate_order_approval_call(
+    supplier_mobile: str,
+    language: str,
+    order_id: str,
+    plan_id: str,
+    sku: str,
+    cost: float,
+    lead_time: int
+) -> dict:
+    interaction_id = str(uuid.uuid4())
+    client = get_supabase()
+    
+    script = get_order_approval_script(language, sku, cost, lead_time)
+    
+    # In a real setup, we'd log this interaction too
+    logger.info(f"[DEMO MODE] Order Approval Call to {supplier_mobile}")
+    logger.info(f"Script: {script}")
+    
+    # Simulate user saying "haan" -> auto approve
+    if client:
+        try:
+            # Mark plan as approved
+            client.table("fulfilment_plans").update({
+                "status": "APPROVED",
+                "approved_by": "Voice Agent",
+                "approved_at": datetime.utcnow().isoformat()
+            }).eq("id", plan_id).execute()
+            
+            # Update order
+            client.table("orders").update({
+                "status": "EXECUTING"
+            }).eq("id", order_id).execute()
+        except Exception as e:
+            logger.error(f"Failed to auto-approve plan via voice: {e}")
+            
+    return {
+        "interaction_id": interaction_id,
+        "status": "DEMO_SIMULATED",
+        "message": "Order approval simulated (Approved)",
+        "intent_recognized": "ORDER_APPROVED"
+    }

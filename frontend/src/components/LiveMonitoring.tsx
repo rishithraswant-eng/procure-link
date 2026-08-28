@@ -89,6 +89,11 @@ export default function LiveMonitoring({ contractId }: { contractId: string }) {
       <div className="bg-[#F3F4F6] rounded-xl p-6 text-center border border-gray-200 shadow-inner">
         <p className="text-xs uppercase font-bold text-gray-500 mb-1">Accumulated Entitlement</p>
         <p className="text-4xl font-black text-[#1A56DB] tracking-tight">{formatINR(liveData.accumulated_entitlement_inr)}</p>
+        {liveData.claim_augmentation_inr > 0 && (
+          <div className="mt-3 inline-flex items-center gap-1.5 bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold border border-green-200 shadow-sm">
+            <span className="animate-pulse">✨</span> Augmented by SupplyIQ: +{formatINR(liveData.claim_augmentation_inr)}
+          </div>
+        )}
       </div>
 
       {/* Chart */}

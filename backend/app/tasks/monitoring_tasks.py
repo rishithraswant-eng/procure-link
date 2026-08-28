@@ -3,6 +3,7 @@ from datetime import datetime, date, timedelta
 from app.core.cel_app import celery_app
 from app.core.database import get_supabase
 from app.services.commodity_monitor import get_latest_price, evaluate_breach, calculate_entitlement
+from app.tasks.supplyiq_tasks import proactive_supplyiq_scan_task
 
 logger = logging.getLogger("procurelink.tasks.monitoring")
 
@@ -62,6 +63,9 @@ def evaluate_thresholds():
                 new_breach["accumulated_entitlement_inr"] = entitlement
                 
                 client.table("breach_events").insert(new_breach).execute()
+                
+                if eval_result["claim_window_recommendation"] == "CLAIM_NOW":
+                    proactive_supplyiq_scan_task.delay(commodity)
             else:
                 # Update existing breach event
                 days_breached = (date.today() - date.fromisoformat(active_breach["breach_start_date"])).days + 1
@@ -91,6 +95,9 @@ def evaluate_thresholds():
                     "accumulated_entitlement_inr": entitlement,
                     "last_evaluated_at": datetime.utcnow().isoformat()
                 }).eq("id", active_breach["id"]).execute()
+                
+                if eval_result["claim_window_recommendation"] == "CLAIM_NOW" and active_breach["claim_window_recommendation"] != "CLAIM_NOW":
+                    proactive_supplyiq_scan_task.delay(commodity)
         else:
             if active_breach:
                 # Close the breach event

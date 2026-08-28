@@ -1,0 +1,879 @@
+================================================================================
+  PROCURELINK EXTENDED — PRODUCT REQUIREMENTS DOCUMENT v2.0
+  Autonomous Contract Intelligence + Supply Chain Fulfilment Platform
+  CSI-VITC ORIGINS 2026 | Team Hello Kitty
+================================================================================
+
+────────────────────────────────────────────────────────────────────────────────
+1. EXECUTIVE SUMMARY
+────────────────────────────────────────────────────────────────────────────────
+
+ProcureLink v1.0 solved the downstream problem: detecting when commodity prices
+breach contract thresholds and autonomously filing price revision claims against
+buyers.
+
+ProcureLink v2.0 solves the upstream problem: when commodity prices spike and
+supply chains fracture, an autonomous agent — SupplyIQ — evaluates inventory,
+supplier availability, lead times, pricing, alternative parts, logistics
+constraints, and competing orders to determine the optimal fulfilment path and
+execute it with minimal human intervention.
+
+Together, the two systems form a closed-loop autonomous procurement platform:
+
+  PRICE SPIKE DETECTED (v1.0)
+    → Supply chain risk assessed (v2.0 SupplyIQ)
+    → Optimal fulfilment plan generated and executed (v2.0)
+    → Cost delta from emergency procurement added to claim (v1.0 + v2.0)
+    → Buyer accountability updated (v1.0)
+    → Full audit trail maintained (both)
+
+Target users: Indian MSME suppliers managing raw material procurement and
+spare parts fulfilment under commodity price volatility.
+
+────────────────────────────────────────────────────────────────────────────────
+2. PROBLEM STATEMENT
+────────────────────────────────────────────────────────────────────────────────
+
+2.1 THE GAP v1.0 LEAVES OPEN
+  ProcureLink v1.0 tells a supplier "your steel contract has been breached,
+  you are owed ₹1,47,200." But it does not tell them:
+    - Can you actually fulfil your customer's order right now?
+    - Your preferred supplier has a 10-day lead time — what are the alternatives?
+    - Should you reallocate reserved inventory from a lower-priority order?
+    - What is the cheapest combination of sources that meets the deadline?
+    - What is the cost delta from emergency procurement you can claim back?
+
+2.2 CURRENT REALITY FOR MSME SUPPLIERS
+  - Rajesh gets a call: customer needs 20 steel components in 3 days
+  - He calls 4 suppliers manually, gets different quotes and lead times
+  - He checks his warehouse stock on a notebook or Excel
+  - He makes a gut-feel decision, often overpaying or missing the deadline
+  - He has no visibility into whether reallocating reserved stock will
+    breach a commitment to another customer
+  - He has no way to automatically add the emergency procurement premium
+    to his price revision claim
+
+2.3 THE OPPORTUNITY
+  Every commodity price spike creates a ripple: supplier lead times stretch,
+  spot prices rise, and MSME suppliers scramble. SupplyIQ turns this chaos
+  into a structured, auditable, AI-driven decision in under 60 seconds.
+
+────────────────────────────────────────────────────────────────────────────────
+3. PRODUCT VISION
+────────────────────────────────────────────────────────────────────────────────
+
+"ProcureLink v2.0 is the autonomous procurement brain for Indian MSME suppliers.
+It monitors commodity markets, detects supply chain risks before they become
+crises, evaluates every fulfilment option in real time, and executes the optimal
+plan — filing claims, placing orders, and protecting customer commitments —
+with a single human approval tap."
+
+────────────────────────────────────────────────────────────────────────────────
+4. CORE CONCEPTS
+────────────────────────────────────────────────────────────────────────────────
+
+4.1 URGENCY SCORE
+  Every inbound order is assigned an urgency score (0–100):
+    - Customer tier weight (Tier 1 = 1.5x, Tier 2 = 1.0x, Tier 3 = 0.7x)
+    - Days to deadline (< 2 days = +40, 2–5 days = +20, > 5 days = 0)
+    - Order value weight (> ₹5L = +20, > ₹1L = +10)
+    - SLA breach risk (if missing = contractual penalty = +30)
+  Score drives agent priority and human approval threshold.
+
+4.2 FULFILMENT PLAN
+  A structured object the agent generates containing:
+    - Source breakdown (warehouse / supplier A / supplier B etc.)
+    - Units from each source
+    - Cost per source
+    - Lead time per source
+    - Total cost, total lead time, cost delta vs preferred supplier
+    - Risk flags (reservation reallocation, SLA impact on other orders)
+    - Confidence score
+
+4.3 HUMAN APPROVAL GATE
+  Agent auto-executes if:
+    - Cost delta < ₹50,000 vs cheapest option
+    - No reservation reallocation required
+    - Urgency score > 80
+  Requires human approval if:
+    - Cost delta > ₹50,000
+    - Reservation reallocation impacts another customer
+    - Alternative part substitution proposed
+    - Any supplier is new / unverified
+
+4.4 CLAIM AUGMENTATION
+  When emergency procurement premium is incurred (paid more per unit than
+  contract baseline), the delta is automatically added to the active
+  breach_event entitlement and included in the next claim filing.
+  Formula: additional_claim = (emergency_price - contract_baseline) × units
+
+────────────────────────────────────────────────────────────────────────────────
+5. SUPPLYIQ AGENT — ARCHITECTURE
+────────────────────────────────────────────────────────────────────────────────
+
+5.1 AGENT MODEL
+  Base model   : Gemini 2.0 Flash (function calling mode)
+  Orchestration: LangGraph stateful agent graph
+  Tool calls   : 8 tools (defined in §5.2)
+  Memory       : Agent state persisted in PostgreSQL per order
+  Reasoning log: Every step written to agent_reasoning_log table
+  Max steps    : 12 (hard cap to prevent infinite loops)
+  Timeout      : 90 seconds total agent runtime
+
+5.2 AGENT TOOLS
+
+  TOOL 1: analyse_demand(order_id)
+    Input : order record
+    Output: urgency_score, quantity_needed, deadline_dt, customer_tier,
+            sku, compatibility_group_id, penalty_if_missed_inr
+    Logic : Scoring formula from §4.1
+
+  TOOL 2: scan_inventory(sku, compatibility_group_id)
+    Input : SKU + compatibility group
+    Output: list of {warehouse_id, location, available_qty, reserved_qty,
+            reservation_order_ids, reservation_priority_scores}
+    Logic : Queries inventory table; flags reservations that can be
+            safely reallocated based on priority comparison
+
+  TOOL 3: evaluate_suppliers(sku, quantity_needed, deadline_dt)
+    Input : SKU, quantity, deadline
+    Output: ranked list of {supplier_id, name, available_qty, price_per_unit,
+            lead_time_days, can_meet_deadline, reliability_score,
+            gstin_verified, past_fulfilment_rate}
+    Logic : Queries suppliers_catalogue; filters by deadline feasibility;
+            ranks by (reliability × inverse_price × deadline_score)
+
+  TOOL 4: find_alternatives(sku, compatibility_group_id)
+    Input : SKU + compatibility group
+    Output: list of {alt_sku, description, compatibility_score,
+            price_delta_pct, available_from_suppliers}
+    Logic : Queries parts_compatibility matrix; returns substitutes
+            with compatibility_score >= 0.85 only
+
+  TOOL 5: evaluate_logistics(supplier_ids, warehouse_ids, destination)
+    Input : List of source IDs + delivery destination
+    Output: per-source {distance_km, freight_cost_inr, transit_days,
+            express_option_available, express_cost_inr, gst_implications}
+    Logic : Uses static logistics rate card + Google Maps Distance Matrix API
+
+  TOOL 6: check_competing_orders(reservation_order_ids)
+    Input : List of order IDs whose reservations might be reallocated
+    Output: per-order {customer_tier, urgency_score, deadline_dt,
+            sla_penalty_inr, safe_to_reallocate}
+    Logic : Compares urgency scores; flags if reallocation causes SLA breach
+
+  TOOL 7: optimise_fulfilment(all_tool_outputs)
+    Input : Aggregated outputs from tools 1–6
+    Output: ranked list of FulfilmentPlan objects (top 3)
+    Logic : Gemini reasoning over structured inputs; evaluates:
+            - cost vs. speed tradeoff
+            - reservation reallocation risk
+            - alternative part risk
+            - split fulfilment feasibility
+            Returns plain-language explanation per plan
+
+  TOOL 8: augment_claim(contract_id, emergency_price, baseline_price, units)
+    Input : Contract ID + pricing delta
+    Output: updated accumulated_entitlement_inr, claim_augmentation_inr
+    Logic : Writes cost delta to breach_events; flags for next claim filing
+
+5.3 AGENT EXECUTION FLOW
+
+  ORDER RECEIVED
+      │
+      ▼
+  analyse_demand() ──────────────────────── urgency_score, deadline
+      │
+      ▼
+  scan_inventory() ──────────────────────── available stock, reservations
+      │
+      ├─ find_alternatives() ─────────────── compatible substitute SKUs
+      │
+      ▼
+  evaluate_suppliers() ──────────────────── supplier options, lead times
+      │
+      ▼
+  evaluate_logistics() ──────────────────── freight cost, transit time
+      │
+      ▼
+  check_competing_orders() ──────────────── reallocation safety check
+      │
+      ▼
+  optimise_fulfilment() ─────────────────── top 3 ranked plans + explanation
+      │
+      ▼
+  HUMAN APPROVAL REQUIRED?
+      │
+      ├─ YES → push notification → approval screen → tap approve/reject
+      │
+      └─ NO  → auto-execute
+                  │
+                  ▼
+              augment_claim() ── if emergency premium incurred
+                  │
+                  ▼
+              order placed → supplier notified → inventory reserved
+                  │
+                  ▼
+              fulfilment_plans table updated → EXECUTING
+
+5.4 TRIGGER MODES
+  Mode A — REACTIVE: Inbound urgent order received via API or manual entry
+  Mode B — PROACTIVE: LNN forecast shows 70%+ probability of sustained price
+           spike → agent pre-evaluates supplier options before order arrives
+  Mode C — SCHEDULED: Daily 07:00 IST scan of all open orders vs. current
+           supplier lead times; flags any at risk of missing deadline
+
+────────────────────────────────────────────────────────────────────────────────
+6. TECH STACK — ADDITIONS TO v1.0
+────────────────────────────────────────────────────────────────────────────────
+
+BACKEND ADDITIONS:
+  LangGraph                 : Agent graph orchestration (pip: langgraph)
+  google-generativeai       : Gemini 2.0 Flash function calling (existing)
+  googlemaps                : Distance Matrix API for logistics tool
+  httpx                     : Async HTTP for supplier API calls
+  networkx                  : Graph for parts compatibility traversal
+
+FRONTEND ADDITIONS:
+  React Flow                : Agent reasoning graph visualisation
+  Leaflet.js                : Supplier geographic map
+  @tanstack/react-table     : Order queue and fulfilment plan tables
+
+INFRASTRUCTURE ADDITIONS:
+  No new infra — runs on existing FastAPI + Celery + Redis + Supabase stack
+  LangGraph state persisted in PostgreSQL (agent_state JSONB column)
+  Google Maps API key added to .env
+
+NEW ENV VARIABLES:
+  GOOGLE_MAPS_API_KEY=...
+  LANGGRAPH_MAX_STEPS=12
+  AGENT_AUTO_EXECUTE_THRESHOLD=50000   # INR cost delta
+  AGENT_TIMEOUT_SECONDS=90
+
+────────────────────────────────────────────────────────────────────────────────
+7. DATABASE SCHEMA — NEW TABLES
+────────────────────────────────────────────────────────────────────────────────
+
+────── TABLE: spare_parts ──────
+CREATE TABLE public.spare_parts (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sku                     VARCHAR(50) UNIQUE NOT NULL,
+  description             VARCHAR(255) NOT NULL,
+  category                VARCHAR(100),
+  unit_of_measure         VARCHAR(20) NOT NULL,        -- pieces | kg | MT | set
+  compatibility_group_id  UUID REFERENCES public.compatibility_groups(id),
+  is_active               BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+────── TABLE: compatibility_groups ──────
+CREATE TABLE public.compatibility_groups (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name                    VARCHAR(100) NOT NULL,       -- e.g. "Bearing_SKF_6200_Series"
+  description             TEXT,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+────── TABLE: parts_compatibility ──────
+  Purpose: Many-to-many matrix of substitute SKUs within a compatibility group
+CREATE TABLE public.parts_compatibility (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  primary_sku             VARCHAR(50) NOT NULL,
+  substitute_sku          VARCHAR(50) NOT NULL,
+  compatibility_score     NUMERIC(4,3) NOT NULL,       -- 0.000–1.000
+  notes                   TEXT,
+  verified_by             VARCHAR(100),
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (primary_sku, substitute_sku)
+);
+
+────── TABLE: warehouses ──────
+CREATE TABLE public.warehouses (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id             UUID NOT NULL REFERENCES public.suppliers(id),
+  name                    VARCHAR(100) NOT NULL,
+  city                    VARCHAR(100),
+  state                   VARCHAR(50),
+  latitude                NUMERIC(9,6),
+  longitude               NUMERIC(9,6),
+  is_active               BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+────── TABLE: inventory ──────
+CREATE TABLE public.inventory (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  warehouse_id            UUID NOT NULL REFERENCES public.warehouses(id),
+  sku                     VARCHAR(50) NOT NULL,
+  available_qty           INTEGER NOT NULL DEFAULT 0,
+  reserved_qty            INTEGER NOT NULL DEFAULT 0,
+  reorder_point           INTEGER,
+  last_updated            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (warehouse_id, sku)
+);
+CREATE INDEX idx_inventory_sku ON public.inventory(sku);
+CREATE INDEX idx_inventory_warehouse ON public.inventory(warehouse_id);
+
+────── TABLE: inventory_reservations ──────
+CREATE TABLE public.inventory_reservations (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  inventory_id            UUID NOT NULL REFERENCES public.inventory(id),
+  order_id                UUID NOT NULL REFERENCES public.orders(id),
+  reserved_qty            INTEGER NOT NULL,
+  priority_score          NUMERIC(5,2) NOT NULL,
+  reserved_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at              TIMESTAMPTZ
+);
+
+────── TABLE: external_suppliers ──────
+  Purpose: Suppliers in the marketplace — distinct from suppliers table
+           (which is the MSME user). These are vendors Rajesh buys FROM.
+CREATE TABLE public.external_suppliers (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name                    VARCHAR(255) NOT NULL,
+  gstin                   VARCHAR(15),
+  gstin_verified          BOOLEAN NOT NULL DEFAULT FALSE,
+  city                    VARCHAR(100),
+  state                   VARCHAR(50),
+  latitude                NUMERIC(9,6),
+  longitude               NUMERIC(9,6),
+  contact_email           VARCHAR(255),
+  contact_phone           VARCHAR(20),
+  reliability_score       NUMERIC(4,3) NOT NULL DEFAULT 0.800,
+  past_fulfilment_rate    NUMERIC(4,3),               -- % orders fulfilled on time
+  avg_response_hours      NUMERIC(6,2),               -- avg hours to confirm order
+  is_verified             BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+────── TABLE: suppliers_catalogue ──────
+  Purpose: What each external supplier stocks, at what price and lead time
+CREATE TABLE public.suppliers_catalogue (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  external_supplier_id    UUID NOT NULL REFERENCES public.external_suppliers(id),
+  sku                     VARCHAR(50) NOT NULL,
+  price_per_unit          NUMERIC(12,4) NOT NULL,
+  currency                VARCHAR(5) NOT NULL DEFAULT 'INR',
+  available_qty           INTEGER NOT NULL DEFAULT 0,
+  moq                     INTEGER NOT NULL DEFAULT 1,   -- minimum order quantity
+  lead_time_days          INTEGER NOT NULL,
+  lead_time_express_days  INTEGER,
+  express_premium_pct     NUMERIC(5,2),                 -- % premium for express
+  last_updated            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (external_supplier_id, sku)
+);
+CREATE INDEX idx_catalogue_sku ON public.suppliers_catalogue(sku);
+
+────── TABLE: customers ──────
+CREATE TABLE public.customers (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id             UUID NOT NULL REFERENCES public.suppliers(id),
+  name                    VARCHAR(255) NOT NULL,
+  tier                    SMALLINT NOT NULL DEFAULT 2,  -- 1 | 2 | 3
+  contact_email           VARCHAR(255),
+  contact_phone           VARCHAR(20),
+  city                    VARCHAR(100),
+  state                   VARCHAR(50),
+  sla_days                INTEGER,                      -- standard lead time SLA
+  penalty_per_day_inr     NUMERIC(12,2),                -- SLA breach penalty
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+────── TABLE: orders ──────
+CREATE TABLE public.orders (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  supplier_id             UUID NOT NULL REFERENCES public.suppliers(id),
+  customer_id             UUID NOT NULL REFERENCES public.customers(id),
+  sku                     VARCHAR(50) NOT NULL,
+  quantity_needed         INTEGER NOT NULL,
+  quantity_fulfilled      INTEGER NOT NULL DEFAULT 0,
+  unit_price_contracted   NUMERIC(12,4),
+  deadline_dt             TIMESTAMPTZ NOT NULL,
+  urgency_score           NUMERIC(5,2),
+  status                  VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  -- PENDING | AGENT_PROCESSING | AWAITING_APPROVAL | EXECUTING | FULFILLED | FAILED
+  priority_notes          TEXT,
+  sla_penalty_inr         NUMERIC(12,2),
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_orders_supplier_id ON public.orders(supplier_id);
+CREATE INDEX idx_orders_status      ON public.orders(status);
+CREATE INDEX idx_orders_deadline    ON public.orders(deadline_dt);
+
+────── TABLE: fulfilment_plans ──────
+CREATE TABLE public.fulfilment_plans (
+  id                          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id                    UUID NOT NULL REFERENCES public.orders(id),
+  supplier_id                 UUID NOT NULL REFERENCES public.suppliers(id),
+  rank                        SMALLINT NOT NULL,           -- 1 = recommended
+
+  -- Plan summary
+  total_cost_inr              NUMERIC(14,2) NOT NULL,
+  total_lead_time_days        INTEGER NOT NULL,
+  cost_delta_vs_preferred_inr NUMERIC(14,2),
+  can_meet_deadline           BOOLEAN NOT NULL,
+  confidence_score            NUMERIC(4,3),
+
+  -- Plan breakdown (array of source objects)
+  sources_json                JSONB NOT NULL,
+  -- Shape: [
+  --   {
+  --     source_type: "WAREHOUSE" | "SUPPLIER",
+  --     source_id: uuid,
+  --     source_name: "Mumbai Warehouse" | "Supplier B",
+  --     sku: "SKU_001",
+  --     is_alternative_part: false,
+  --     quantity: 12,
+  --     price_per_unit: 500.00,
+  --     lead_time_days: 0,
+  --     freight_cost_inr: 0,
+  --     subtotal_inr: 6000.00,
+  --     reservation_reallocation: true,
+  --     reallocated_from_order_id: uuid
+  --   },
+  --   ...
+  -- ]
+
+  -- Risk flags
+  requires_reallocation       BOOLEAN NOT NULL DEFAULT FALSE,
+  requires_alt_part           BOOLEAN NOT NULL DEFAULT FALSE,
+  sla_impact_order_ids        JSONB,                        -- orders affected by reallocation
+  risk_summary                TEXT,
+
+  -- Explanation
+  agent_explanation           TEXT NOT NULL,                -- plain language reasoning
+
+  -- Approval
+  requires_human_approval     BOOLEAN NOT NULL DEFAULT FALSE,
+  approved_by                 VARCHAR(100),
+  approved_at                 TIMESTAMPTZ,
+  approval_notes              TEXT,
+  rejected_reason             TEXT,
+
+  -- Execution
+  status                      VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+  -- DRAFT | APPROVED | REJECTED | EXECUTING | EXECUTED | FAILED
+  executed_at                 TIMESTAMPTZ,
+
+  -- Claim augmentation
+  claim_augmentation_inr      NUMERIC(14,2) DEFAULT 0,
+  augmented_breach_event_id   UUID REFERENCES public.breach_events(id),
+
+  created_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_fulfilment_plans_order_id ON public.fulfilment_plans(order_id);
+CREATE INDEX idx_fulfilment_plans_status   ON public.fulfilment_plans(status);
+
+────── TABLE: agent_reasoning_log ──────
+  Purpose: Full audit trail of every agent step for transparency + debugging
+CREATE TABLE public.agent_reasoning_log (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id                UUID NOT NULL REFERENCES public.orders(id),
+  fulfilment_plan_id      UUID REFERENCES public.fulfilment_plans(id),
+  step_number             SMALLINT NOT NULL,
+  tool_name               VARCHAR(50) NOT NULL,
+  tool_input_json         JSONB,
+  tool_output_json        JSONB,
+  reasoning_text          TEXT,                           -- Gemini's reasoning for this step
+  duration_ms             INTEGER,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_agent_log_order_id ON public.agent_reasoning_log(order_id);
+
+────── TABLE: logistics_rate_card ──────
+  Purpose: Static freight cost reference by state pair + weight band
+CREATE TABLE public.logistics_rate_card (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  from_state              VARCHAR(50) NOT NULL,
+  to_state                VARCHAR(50) NOT NULL,
+  weight_band_kg          VARCHAR(20) NOT NULL,            -- e.g. "0-50" | "50-500"
+  standard_cost_inr       NUMERIC(10,2) NOT NULL,
+  standard_days           INTEGER NOT NULL,
+  express_cost_inr        NUMERIC(10,2),
+  express_days            INTEGER,
+  UNIQUE (from_state, to_state, weight_band_kg)
+);
+
+────────────────────────────────────────────────────────────────────────────────
+8. API ENDPOINTS — NEW
+────────────────────────────────────────────────────────────────────────────────
+
+  POST   /api/v2/orders                          Create new order, trigger agent
+  GET    /api/v2/orders                          List orders with status + urgency
+  GET    /api/v2/orders/:id                      Order detail + agent status
+  GET    /api/v2/orders/:id/reasoning            Full agent reasoning log
+  GET    /api/v2/orders/:id/plans                All fulfilment plans (ranked)
+  POST   /api/v2/orders/:id/plans/:plan_id/approve   Human approval
+  POST   /api/v2/orders/:id/plans/:plan_id/reject    Human rejection
+  GET    /api/v2/inventory                       Current inventory across warehouses
+  POST   /api/v2/inventory/update                Update stock levels
+  GET    /api/v2/external-suppliers              List suppliers with catalogue
+  POST   /api/v2/external-suppliers              Add new supplier
+  GET    /api/v2/parts/:sku/alternatives         Find compatible substitutes
+  GET    /api/v2/agent/status                    Current agent queue depth + health
+  POST   /api/v2/agent/trigger-proactive         Manually trigger proactive scan
+
+────────────────────────────────────────────────────────────────────────────────
+9. TECH FLOW — END TO END
+────────────────────────────────────────────────────────────────────────────────
+
+FLOW A: REACTIVE (urgent order received)
+
+  1. Supplier or customer submits order via SQ-1 Order Queue screen
+  2. POST /api/v2/orders → FastAPI creates order row, status = PENDING
+  3. Celery task enqueued: run_supplyiq_agent.delay(order_id)
+  4. Supabase Realtime: frontend SQ-2 screen subscribes to order:<order_id>
+  5. LangGraph agent initializes state graph with order_id
+  6. Agent executes tool chain (§5.3) — each step:
+       a. Tool called
+       b. Result written to agent_reasoning_log
+       c. Supabase Realtime broadcast: step update to frontend
+       d. Frontend SQ-2 animates next reasoning step
+  7. optimise_fulfilment() generates top 3 FulfilmentPlan objects
+  8. Plans written to fulfilment_plans table
+  9. HUMAN APPROVAL CHECK:
+       - If auto-execute: status → EXECUTING, proceed to step 11
+       - If needs approval: push notification to supplier
+         "Agent found a plan — ₹X cost — tap to review"
+  10. Supplier opens SQ-3 Approval screen:
+        - Views recommended plan (rank 1)
+        - Sees cost breakdown, risk flags, agent explanation
+        - Taps Approve or switches to Plan 2/3
+        - POST /api/v2/orders/:id/plans/:plan_id/approve
+  11. Execution:
+        - Warehouse reservations created in inventory_reservations
+        - External supplier orders triggered (email/WhatsApp to supplier)
+        - Inventory available_qty decremented
+        - Order status → FULFILLED (or PARTIALLY_FULFILLED)
+  12. If emergency premium incurred:
+        - augment_claim() tool called
+        - breach_events.accumulated_entitlement_inr updated
+        - Next claim filing includes the delta
+
+FLOW B: PROACTIVE (LNN detects incoming spike)
+
+  1. LNN forecast: sustained_breach_prob_30d > 0.70 for MCX_STEEL_HRC
+  2. Celery beat task: proactive_supplyiq_scan() fires
+  3. Queries all open orders with sku linked to MCX_STEEL_HRC commodity
+  4. For each at-risk order: run_supplyiq_agent.delay(order_id, mode=PROACTIVE)
+  5. Agent evaluates current supplier options before prices rise further
+  6. Dashboard SQ-1 shows: "⚠️ 3 orders at risk — Agent pre-evaluated options"
+  7. Supplier reviews pre-generated plans at leisure (not under deadline pressure)
+
+FLOW C: CLAIM AUGMENTATION
+
+  1. Fulfilment plan executed with emergency supplier premium
+     (e.g. paid ₹650/unit vs. contract baseline ₹500/unit for 15 units)
+  2. augment_claim() called: delta = (650-500) × 15 = ₹2,250
+  3. active breach_events row updated: accumulated_entitlement_inr += ₹2,250
+  4. claim_augmentation_inr recorded on fulfilment_plans row
+  5. Next claim notice PDF includes line item:
+     "Emergency procurement premium: ₹2,250 (15 units × ₹150 delta)"
+  6. Buyer accountability updated to reflect augmented claim
+
+────────────────────────────────────────────────────────────────────────────────
+10. UI/UX REQUIREMENTS — NEW SCREENS
+────────────────────────────────────────────────────────────────────────────────
+
+NAVIGATION ADDITION:
+  Bottom tab bar gains: 📦 Orders  (between Claims and Buyers)
+  Badge: red dot when any order is AWAITING_APPROVAL
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SQ-1: ORDER QUEUE  (route: /orders)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Layout     : Filterable list + floating [+ New Order] FAB button
+
+Filter bar : [All] [Urgent] [Awaiting Approval] [Executing] [Fulfilled]
+
+Each order card:
+  ┌──────────────────────────────────────────────────┐
+  │ [UrgencyBadge: 87]    SKU: BEARING-6205    [→]  │
+  │ Customer: Ravi Steels (Tier 1)                   │
+  │ Qty: 20 units  ·  Deadline: 2 days               │
+  │ [StatusPill: AWAITING_APPROVAL]                  │
+  │ Agent recommendation ready — ₹14,200 plan        │
+  └──────────────────────────────────────────────────┘
+
+UrgencyBadge: circular score (0–100)
+  80–100 : Red
+  50–79  : Amber
+  0–49   : Grey
+
+[+ New Order] FAB: opens bottom sheet with fields:
+  Customer (dropdown from customers table)
+  SKU (searchable)
+  Quantity
+  Deadline (date picker)
+  Priority notes (optional)
+  [Submit — Run Agent]
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SQ-2: AGENT REASONING SCREEN  (route: /orders/:id/reasoning)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Purpose    : Live visualisation of agent thinking. Most impressive screen
+             for hackathon judges.
+
+Layout     : Full screen, dark-themed (only dark screen in the app)
+Background : #0F172A (Slate 900)
+
+Header     : "SupplyIQ Agent" + pulsing green dot + "Thinking..."
+             Order: BEARING-6205 × 20 units | Rajesh Steels | 2 days
+
+Content    : Vertical step-by-step feed, auto-scrolls to latest step
+
+Each step renders as it completes via Supabase Realtime:
+
+  ┌──────────────────────────────────────────────────────────┐
+  │  ✓  Step 1: Demand Analysis              [0.3s]          │
+  │     Urgency Score: 87/100 · Tier 1 Customer              │
+  │     Deadline pressure: HIGH · Penalty if missed: ₹25,000 │
+  ├──────────────────────────────────────────────────────────┤
+  │  ✓  Step 2: Inventory Scan               [0.8s]          │
+  │     Mumbai WH: 12 units available (8 reserved — Tier 3)  │
+  │     Pune WH: 0 units                                     │
+  │     Reallocation safe: YES (Tier 3 deadline: 8 days)     │
+  ├──────────────────────────────────────────────────────────┤
+  │  ◉  Step 3: Supplier Evaluation          [evaluating...]  │
+  │     Checking 4 suppliers...                              │
+  └──────────────────────────────────────────────────────────┘
+
+Completed steps: white text, green checkmark
+Active step    : blue pulsing dot, animated ellipsis
+Pending steps  : grey, dimmed
+
+After all steps:
+  "Agent found 3 plans. Recommended: Split fulfilment — ₹14,200 total"
+  [View Recommendation →] (blue button, full width)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SQ-3: FULFILMENT PLAN APPROVAL  (route: /orders/:id/plans)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Layout     : Scrollable, single column
+
+Header     : "Agent Recommendation" | Order summary line
+
+────── PLAN TABS ──────
+  [Plan 1 ★] [Plan 2] [Plan 3]
+  Plan 1 is recommended (★), auto-selected
+
+────── RECOMMENDED PLAN CARD ──────
+  ┌──────────────────────────────────────────────────────────┐
+  │  RECOMMENDED PLAN                                        │
+  │  Total Cost: ₹14,200   Lead Time: 3 days   ✓ On time    │
+  │  Cost delta vs cheapest: +₹1,800                        │
+  │                                                          │
+  │  SOURCE BREAKDOWN:                                       │
+  │  ┌────────────────────────────────────────────────────┐  │
+  │  │ 📦 Mumbai Warehouse    12 units   ₹0 freight       │  │
+  │  │    Available now · Reallocated from low-priority   │  │
+  │  ├────────────────────────────────────────────────────┤  │
+  │  │ 🏭 Supplier B          8 units    ₹650/unit        │  │
+  │  │    3-day lead time · Express freight ₹800          │  │
+  │  └────────────────────────────────────────────────────┘  │
+  │                                                          │
+  │  ⚠️ RISK FLAGS:                                          │
+  │  • Reallocates 8 units from Order #ORD-442 (Tier 3)     │
+  │    Their deadline is 8 days — safe margin: 5 days        │
+  │                                                          │
+  │  AGENT REASONING:                                        │
+  │  "Split fulfilment maximises speed at minimal cost       │
+  │   premium. Preferred supplier's 10-day lead time         │
+  │   cannot meet the 2-day deadline. Reallocation from      │
+  │   ORD-442 is safe — Tier 3 customer has 8-day window."  │
+  │                                                          │
+  │  CLAIM AUGMENTATION: +₹1,200 added to Steel breach      │
+  │  (8 units × ₹150 premium vs. contract baseline)         │
+  └──────────────────────────────────────────────────────────┘
+
+────── SUPPLIER MAP ──────
+  [Leaflet map — 200px tall]
+  Pins: Mumbai WH (green), Supplier B location (blue), Customer destination (red)
+  Routes drawn between sources and destination
+
+────── ACTION BUTTONS ──────
+  Primary:   [Approve Plan 1 →]   (green, full width)
+  Secondary: [View Plan 2]        (grey outline)
+  Tertiary:  [Request human review] (text link, if auto-execute)
+
+Post-approval: status pill changes to EXECUTING, confetti animation, 
+  "Plan approved. Supplier B has been notified by email and WhatsApp."
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SQ-4: INVENTORY DASHBOARD  (route: /inventory)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Layout     : Warehouse cards grid + SKU search
+
+Each warehouse card:
+  Name | Location | Total SKUs | Low stock alerts (red badge)
+
+Tap warehouse → SKU list:
+  SKU | Description | Available | Reserved | Reorder Point | Status
+  Status: OK (green) | LOW (amber) | OUT (red)
+
+[Update Stock] button per row → inline edit qty
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SQ-5: PARTS COMPATIBILITY LOOKUP  (route: /parts/:sku/alternatives)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Layout     : Search bar + results list
+
+Search     : Type SKU or part name → real-time results
+
+Each alternative:
+  Alt SKU | Description | Compatibility Score (%) | Price delta | Availability
+  Compatibility score color: >90% green | 85–90% amber
+
+Use case   : Supplier can verify agent's alternative part suggestion before approving
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+HOME DASHBOARD — ADDITIONS (route: /)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+New summary card added to stats row:
+  Card 5: Orders At Risk
+           [N] orders
+           "Agent pre-evaluated" (blue) | "Action needed" (red)
+
+New alert banner type (below breach alert):
+  "⚠️ SupplyIQ detected 3 orders at risk from steel price spike"
+  "Tap to review pre-evaluated fulfilment plans"
+  [Review Plans →]
+
+────────────────────────────────────────────────────────────────────────────────
+11. NEW COMPONENT LIBRARY
+────────────────────────────────────────────────────────────────────────────────
+
+UrgencyBadge
+  Circular score 0–100, color-coded, animated pulse if >80
+
+AgentStepCard
+  Dark-themed step tile, 3 states: pending/active/complete
+  Used in SQ-2 reasoning screen
+
+FulfilmentSourceRow
+  Warehouse or supplier row in plan breakdown
+  Icon (📦 or 🏭) + source name + qty + price + lead time
+
+RiskFlagCard
+  Amber card with ⚠️ icon + risk description + mitigation note
+
+CompatibilityScoreBadge
+  Percentage badge, green/amber threshold at 90%
+
+SupplierMapWidget
+  Leaflet wrapper, 3 pin types (warehouse/supplier/customer)
+  Route polylines between sources and destination
+
+────────────────────────────────────────────────────────────────────────────────
+12. INTEGRATION WITH v1.0 PROCURELINK
+────────────────────────────────────────────────────────────────────────────────
+
+TRIGGER INTEGRATION:
+  When breach_events.claim_window_recommendation = CLAIM_NOW:
+    → Also check if any open orders use the breached commodity SKU
+    → If yes: trigger proactive SupplyIQ scan automatically
+    → Dashboard shows both breach alert AND order risk alert
+
+CLAIM AUGMENTATION INTEGRATION:
+  fulfilment_plans.claim_augmentation_inr
+    → Written to breach_events.accumulated_entitlement_inr
+    → Included as line item in next WeasyPrint claim notice PDF
+    → Shown in claim calculation breakdown (CD-1 screen, §7.5 of UIUX doc)
+
+BUYER ACCOUNTABILITY INTEGRATION:
+  external_suppliers get their own reliability score (not honor rate)
+  Separate from buyer honor rate but shown in SQ-3 supplier selection context
+
+VOICE INTEGRATION:
+  Extended voice script includes:
+    "Aapka BEARING-6205 order — agent ne ek plan banaya hai.
+     ₹14,200 mein 3 din mein deliver hoga. Approve karna chahte hain?"
+  Intent: haan → auto-approve plan 1 | nahi → defer to dashboard
+
+────────────────────────────────────────────────────────────────────────────────
+13. IMPLEMENTATION PHASES
+────────────────────────────────────────────────────────────────────────────────
+
+PHASE 2B — SupplyIQ Foundation (Hours 36–48)
+  □ New DB tables migration (8 tables)
+  □ Seed data: 2 warehouses, 3 external suppliers, 10 SKUs, compatibility matrix
+  □ LangGraph agent scaffold with all 8 tools (mock data first)
+  □ Celery task: run_supplyiq_agent
+  □ Supabase Realtime: order:<id> channel for step broadcasting
+  □ SQ-1 Order Queue screen
+  □ SQ-2 Agent Reasoning screen (live steps)
+  □ SQ-3 Fulfilment Plan Approval screen
+
+PHASE 2C — Full Integration (Hours 48–60)
+  □ Real inventory scan against seeded DB
+  □ Real supplier evaluation against suppliers_catalogue
+  □ Logistics rate card integration
+  □ Competing order check logic
+  □ Google Maps Distance Matrix for freight calculation
+  □ Claim augmentation pipeline connected to v1.0 breach_events
+  □ SQ-4 Inventory Dashboard
+  □ SQ-5 Parts Compatibility Lookup
+  □ Voice script extended for order approval
+  □ Home dashboard additions (risk card + alert banner)
+  □ End-to-end demo seed: BEARING-6205, 20 units, 2-day deadline
+
+────────────────────────────────────────────────────────────────────────────────
+14. DEMO SCENARIO — EXTENDED
+────────────────────────────────────────────────────────────────────────────────
+
+STEP 1  MCX Steel price breaches threshold (existing v1.0)
+        Dashboard: "🔴 File your claim — ₹5,790 entitlement"
+
+STEP 2  SupplyIQ proactive alert fires automatically
+        Dashboard: "⚠️ 2 orders at risk from steel price spike"
+
+STEP 3  Supplier taps Orders tab → sees BEARING-6205 order (urgency: 87)
+        "Agent is evaluating options..." — SQ-2 reasoning screen opens
+
+STEP 4  Live agent steps animate:
+        ✓ Demand: urgency 87, Tier 1, penalty ₹25,000 if missed
+        ✓ Inventory: 12 units in Mumbai (reallocatable from Tier 3)
+        ✓ Suppliers: B has 8 units in 3 days at ₹650, preferred at 10 days
+        ✓ Logistics: Express freight ₹800 from Supplier B
+        ✓ Competing: ORD-442 safe to reallocate (5-day buffer)
+        ✓ Optimised: Split plan — ₹14,200 — meets deadline
+
+STEP 5  Approval screen: supplier reviews plan, sees Leaflet map
+        Taps [Approve Plan 1 →]
+
+STEP 6  "Supplier B notified by WhatsApp. Mumbai WH reservation created."
+
+STEP 7  Claim augmentation:
+        "₹1,200 added to your steel breach claim
+         (8 units × ₹150 premium)"
+        Total entitlement now: ₹6,990
+
+STEP 8  File combined claim → buyer receives notice including
+        emergency procurement premium as line item
+
+TOTAL DEMO TIME: ~4 minutes. Full autonomous loop visible.
+
+────────────────────────────────────────────────────────────────────────────────
+15. SCREEN INVENTORY — COMPLETE (v1.0 + v2.0)
+────────────────────────────────────────────────────────────────────────────────
+
+  v1.0 SCREENS (20):
+  OB-1 through OB-4, HM-1, UP-1 through UP-3, CA-1, CA-2,
+  CD-1, CF-1 through CF-4, CL-1, CH-1, BA-1, BA-2, NC-1, PR-1
+
+  v2.0 NEW SCREENS (5):
+  SQ-1  Order Queue
+  SQ-2  Agent Reasoning (live steps)
+  SQ-3  Fulfilment Plan Approval
+  SQ-4  Inventory Dashboard
+  SQ-5  Parts Compatibility Lookup
+
+  TOTAL: 25 screens
+
+================================================================================
+  END OF DOCUMENT
+  ProcureLink Extended PRD v2.0 | Team Hello Kitty | CSI-VITC ORIGINS 2026
+================================================================================
